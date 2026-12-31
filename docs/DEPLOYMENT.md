@@ -1,5 +1,7 @@
 # Deployment Guide
 
+> eddi is not a production deployment today. Current goals and the repair order are in [GOALS.md](GOALS.md). Some commands, environment variables, and release downloads in this guide do not match the current code.
+
 This guide covers deploying eddi in production environments.
 
 ## Table of Contents

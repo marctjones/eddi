@@ -1,5 +1,7 @@
 # Testing Guide
 
+> `cargo test` does not currently compile on a clean tree, because the launcher test calls `EddiConfig::default()`, which is not implemented. Current goals are in [GOALS.md](GOALS.md).
+
 This document describes the test suite organization, best practices, and coverage for the eddi project.
 
 ## Table of Contents

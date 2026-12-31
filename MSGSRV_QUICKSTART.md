@@ -1,5 +1,7 @@
 # eddi Message Server - Quick Start Guide
 
+> The message server is unfinished. Commands below that claim to connect, send, receive, or listen do not perform real peer messaging, and Tor mode does not keep the onion service running. Do not use this guide as a working messenger. See [docs/GOALS.md](docs/GOALS.md) and [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
+
 A secure, decentralized message passing system with the Introduction/Rendezvous pattern.
 
 ## 🚀 Quick Start

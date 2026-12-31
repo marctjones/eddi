@@ -1,5 +1,7 @@
 # Tor Integration - Implementation Plan
 
+> This plan describes the unfinished message server. Claims below that onion service mode or hybrid mode is complete do not match the current code: the onion handle is dropped and the service stops. Current goals are in [GOALS.md](GOALS.md). Optional peer onion meeting is described in [P2P_PLAN.md](P2P_PLAN.md). The launcher's Unix-socket onion path is separate from this message-server plan.
+
 ## Current Status
 
 The eddi message server currently uses **Unix Domain Sockets** for communication. This provides:
