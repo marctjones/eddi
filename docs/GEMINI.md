@@ -10,6 +10,8 @@ Here is the complete file:
 
 # GEMINI.md: Project "eddi"
 
+> Current goals are in [GOALS.md](GOALS.md). The peer connection design is in [P2P_PLAN.md](P2P_PLAN.md). This file is the original launcher plan: expose a web application only as a Tor onion service, with the application on a Unix domain socket and with no local TCP port. It is not the plan for peer messaging. The unfinished message-server broker is not the design to complete.
+
 This document outlines the design and implementation tasks for a secure, self-contained application launcher. The goal is to make *any* web application (Python, PHP, Dotnet, etc.) accessible *only* as a Tor hidden service, with no TCP ports exposed.
 
 All AI-assisted development (via `gemini cli`, `copilot cli`, `claude cli`) should refer to this document as the single source of truth for goals, constraints, and tasks.

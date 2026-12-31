@@ -1,5 +1,7 @@
 # Unix Domain Socket Configuration Guide
 
+> This guide is for the hidden-service launcher. Current project goals are in [GOALS.md](GOALS.md). Some flags described here, including key import, do not match the current code.
+
 This guide explains how to configure eddi to serve web applications over Tor using Unix Domain Sockets (UDS).
 
 ## Table of Contents

@@ -1,5 +1,7 @@
 # Security Guide
 
+> Treat the current tree as unfinished. The message server accepts unauthenticated sends, and socket permissions are weaker than this guide recommends. Current goals are in [GOALS.md](GOALS.md).
+
 This document outlines security considerations and best practices for deploying and operating eddi in production.
 
 ## Table of Contents

@@ -1,5 +1,7 @@
 # eddi Message Server
 
+> This document describes an unfinished prototype. The Tor listener does not stay up, and the client commands do not perform real messaging. Do not finish the broker or the short-code handshake. Current goals are in [GOALS.md](GOALS.md). Messaging will be rebuilt later as an application on the peer library in [P2P_PLAN.md](P2P_PLAN.md).
+
 A secure, decentralized message passing system built on Tor hidden services using the Introduction/Rendezvous pattern.
 
 ## Table of Contents

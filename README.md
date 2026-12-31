@@ -1,8 +1,17 @@
 # eddi
 
+eddi has two goals. The current plan is in [docs/GOALS.md](docs/GOALS.md). The peer connection design is in [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
+
+1. **Hidden-service launcher.** Expose a local web application only as a Tor onion service. The application listens on a Unix domain socket. The launcher does not open a local TCP port.
+2. **Peer connection library.** A planned library, `eddi-p2p`, will let two desktop applications connect on home networks and on corporate networks. Ordinary connections use iroh. Pairing uses a one-time invite. Corporate networks use a named HTTPS relay. Home networks may use a direct path, a relay, or an optional peer onion.
+
+The launcher is a Linux demonstration today. The message server is unfinished: its Tor listener does not stay up, and `connect`, `send`, `receive`, and `listen` do not perform real peer messaging. Do not use `eddi-msgsrv` as a messenger.
+
+## Launcher
+
 **A secure application launcher that exposes web apps only as Tor hidden services.**
 
-No TCP ports. No IP exposure. Pure Tor connectivity via Arti (Rust Tor implementation).
+The intended local path uses a Unix domain socket and no local TCP listener. The current code still has launcher defects, including key-directory flags that do not control Arti's keystore. See [docs/GOALS.md](docs/GOALS.md) for the repair order.
 
 ---
 
@@ -220,7 +229,9 @@ pip install -r requirements.txt
 - **[TESTING.md](docs/TESTING.md)** - Testing guide
 - **[DEPLOYMENT.md](docs/DEPLOYMENT.md)** - Deployment guide
 - **[SECURITY.md](docs/SECURITY.md)** - Security documentation
-- **[GEMINI.md](docs/GEMINI.md)** - Original project plan
+- **[GOALS.md](docs/GOALS.md)** - Current project goals
+- **[P2P_PLAN.md](docs/P2P_PLAN.md)** - Peer connection design
+- **[GEMINI.md](docs/GEMINI.md)** - Original launcher plan
 
 ---
 
@@ -234,4 +245,4 @@ pip install -r requirements.txt
 
 ## License
 
-Not licensed
+`Cargo.toml` declares `MIT OR Apache-2.0`. This repository does not yet contain a license file. The earlier README line saying the project is not licensed is out of date.
