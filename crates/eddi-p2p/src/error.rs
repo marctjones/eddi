@@ -9,6 +9,8 @@ pub enum Error {
     Unreachable(String),
     #[error("named relay {destination} is blocked: {detail}")]
     RelayBlocked { destination: String, detail: String },
+    #[error("Tor is unreachable: {detail}")]
+    TorUnreachable { detail: String },
     #[error("peer identity did not match the invite or contact")]
     IdentityMismatch,
     #[error("invite has expired")]
@@ -29,6 +31,8 @@ pub enum Error {
     Connection(String),
     #[error("message exceeded the {0} byte limit")]
     MessageTooLarge(usize),
+    #[error("{0}")]
+    Config(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

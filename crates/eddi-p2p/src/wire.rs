@@ -12,9 +12,13 @@ pub(crate) enum Handshake {
         app_id: String,
         secret: String,
         relay_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onion: Option<String>,
     },
     RedeemOk {
         relay_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onion: Option<String>,
     },
     RedeemErr {
         reason: String,
@@ -22,9 +26,13 @@ pub(crate) enum Handshake {
     Hello {
         app_id: String,
         relay_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onion: Option<String>,
     },
     HelloOk {
         relay_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        onion: Option<String>,
     },
     HelloErr {
         reason: String,

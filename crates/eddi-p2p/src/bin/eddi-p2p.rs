@@ -1,5 +1,6 @@
-use clap::{Parser, Subcommand};
-use eddi_p2p::{Invite, Node, NodeConfig, PeerId, DEFAULT_RELAY_URL};
+use clap::{Parser, Subcommand, ValueEnum};
+use eddi_p2p::{Invite, MeetPath, Node, NodeConfig, PeerId, Profile, TorMode, DEFAULT_RELAY_URL};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -16,8 +17,36 @@ struct Cli {
     /// Named HTTPS relay used for pairing and connect
     #[arg(long, default_value = DEFAULT_RELAY_URL)]
     relay: String,
+    /// Network profile. Corporate is the default. Home must be selected.
+    #[arg(long, value_enum, default_value_t = ProfileArg::Corporate)]
+    profile: ProfileArg,
+    /// Tor use on the home profile. Corporate mode keeps Tor off.
+    #[arg(long, value_enum, default_value_t = TorArg::Off)]
+    tor: TorArg,
+    /// Meeting path. Relay is the default. Onion needs home mode and Tor.
+    #[arg(long, value_enum, default_value_t = MeetArg::Relay)]
+    meet: MeetArg,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ProfileArg {
+    Corporate,
+    Home,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum TorArg {
+    Off,
+    Client,
+    Host,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum MeetArg {
+    Relay,
+    Onion,
 }
 
 #[derive(Subcommand, Debug)]
@@ -59,9 +88,26 @@ async fn main() {
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let node =
-        Node::start(NodeConfig::new(cli.app_id, cli.data_dir).with_relay_url(cli.relay)).await?;
+    let node = Node::start(
+        NodeConfig::new(cli.app_id, cli.data_dir)
+            .with_relay_url(cli.relay)
+            .with_profile(match cli.profile {
+                ProfileArg::Corporate => Profile::Corporate,
+                ProfileArg::Home => Profile::Home,
+            })
+            .with_tor(match cli.tor {
+                TorArg::Off => TorMode::Off,
+                TorArg::Client => TorMode::Client,
+                TorArg::Host => TorMode::Host,
+            })
+            .with_meet(match cli.meet {
+                MeetArg::Relay => MeetPath::Relay,
+                MeetArg::Onion => MeetPath::Onion,
+            }),
+    )
+    .await?;
     print_profile(&node);
+    let _ = io::stdout().flush();
     match cli.command {
         Command::Identity => {
             println!("peer_id={}", node.peer_id());
@@ -70,6 +116,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("peer_id={}", node.peer_id());
             let pending = node.invite(Duration::from_secs(ttl)).await?;
             println!("invite={}", pending.invite());
+            if let Some(onion) = pending.invite().onion() {
+                println!("invite_onion={onion}");
+            }
+            let _ = io::stdout().flush();
             let peer = pending.accepted().await?;
             println!("paired_peer={peer}");
             print_contacts(&node).await;
@@ -77,6 +127,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Join { invite } => {
             println!("peer_id={}", node.peer_id());
             let invite: Invite = invite.parse()?;
+            if let Some(onion) = invite.onion() {
+                println!("invite_onion={onion}");
+            }
             let peer = node.join(&invite).await?;
             println!("paired_peer={peer}");
             print_contacts(&node).await;
@@ -118,30 +171,33 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn print_profile(node: &Node) {
-    println!("profile=corporate");
+    println!("profile={}", node.profile().as_str());
+    println!("meet={}", node.meet_path().as_str());
     println!("relay={}", node.relay_url());
     println!("udp={}", if node.udp_enabled() { "on" } else { "off" });
     println!("tor={}", if node.tor_enabled() { "on" } else { "off" });
+    match node.onion() {
+        Some(onion) => println!("onion={onion}"),
+        None => println!("onion=none"),
+    }
 }
 
 fn print_path(conn: &eddi_p2p::Connection) {
-    if conn.uses_relay_path() {
-        println!("path=relay");
-    } else if conn.uses_ip_path() {
-        println!("path=udp");
-    } else {
-        println!("path=unknown");
-    }
+    println!("path={}", conn.path_name());
     if let Some(relay) = conn.selected_relay() {
         println!("selected_relay={relay}");
     }
     println!(
         "udp_paths={}",
-        if conn.uses_ip_path() {
+        if conn.has_ip_path() || conn.uses_ip_path() {
             "present"
         } else {
             "none"
         }
+    );
+    println!(
+        "tor_path={}",
+        if conn.uses_tor_path() { "yes" } else { "no" }
     );
 }
 
@@ -149,9 +205,16 @@ async fn print_contacts(node: &Node) {
     let contacts = node.contacts().await;
     println!("contact_count={}", contacts.len());
     for contact in contacts {
-        match contact.relay_url() {
-            Some(relay) => println!("contact={} relay={relay}", contact.peer_id()),
-            None => println!("contact={}", contact.peer_id()),
+        match (contact.relay_url(), contact.onion()) {
+            (Some(relay), Some(onion)) => {
+                println!(
+                    "contact={} relay={relay} onion={onion}",
+                    contact.peer_id()
+                );
+            }
+            (Some(relay), None) => println!("contact={} relay={relay}", contact.peer_id()),
+            (None, Some(onion)) => println!("contact={} onion={onion}", contact.peer_id()),
+            (None, None) => println!("contact={}", contact.peer_id()),
         }
     }
 }
