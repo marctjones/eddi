@@ -166,6 +166,24 @@ impl EddiConfig {
     }
 }
 
+impl Default for EddiConfig {
+    fn default() -> Self {
+        // Match clap defaults on Cli. HOME is required to start the launcher;
+        // tests that call Default only need the CLI field values.
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        Self {
+            socket_path: PathBuf::from("/tmp/eddi.sock"),
+            app_dir: None,
+            app_module: "app:app".to_string(),
+            workers: 2,
+            onion_service_nickname: "eddi-demo".to_string(),
+            key_dir: PathBuf::from(home).join(".eddi").join("onion-services"),
+            test_connection: true,
+            should_spawn: true,
+        }
+    }
+}
+
 /// Test if we can connect to the Unix Domain Socket
 async fn test_uds_connection(socket_path: &PathBuf) -> Result<bool> {
     debug!("Testing connection to Unix socket: {:?}", socket_path);

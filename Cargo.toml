@@ -2,6 +2,7 @@
 name = "eddi"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.86"
 authors = ["marctjones"]
 description = "A secure, self-contained application launcher that exposes web apps only as Tor hidden services"
 license = "MIT OR Apache-2.0"

@@ -1,6 +1,6 @@
 # Testing Guide
 
-> `cargo test` does not currently compile on a clean tree, because the launcher test calls `EddiConfig::default()`, which is not implemented. Current goals are in [GOALS.md](GOALS.md).
+> `cargo test` requires Rust 1.86 or newer, because the pinned `arti-client` 0.36 release needs that toolchain. Current goals are in [GOALS.md](GOALS.md).
 
 This document describes the test suite organization, best practices, and coverage for the eddi project.
 
