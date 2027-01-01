@@ -26,7 +26,9 @@ impl TorManager {
 
         tracing::info!("Bootstrapping Tor client...");
 
-        let client = TorClient::create_bootstrapped(Default::default())
+        let tor_config = crate::tor_client_config_for_root(&key_dir)
+            .context("Failed to configure Arti storage from the key directory")?;
+        let client = TorClient::create_bootstrapped(tor_config)
             .await
             .context("Failed to bootstrap Tor client")?;
 
@@ -47,6 +49,8 @@ impl TorManager {
     ) -> Result<(String, BoxStream<'static, StreamRequest>)> {
         let key_path = self.key_dir.join(nickname);
         std::fs::create_dir_all(&key_path)?;
+        crate::preserve_existing_nickname_keys(&self.key_dir, nickname)
+            .context("Failed to preserve existing onion service keys")?;
 
         let hs_nickname: HsNickname = nickname.parse()
             .context("Invalid onion service nickname")?;
@@ -89,11 +93,13 @@ impl TorManager {
     ) -> Result<arti_client::DataStream> {
         tracing::info!("Connecting to onion service: {}:{}", address, port);
 
-        // Remove .onion suffix if present
-        let addr = address.trim_end_matches(".onion");
+        // Keep the .onion suffix. Stripping it makes Arti treat the name as an
+        // ordinary hostname.
+        let addr = crate::onion_dial_host(address);
+        tracing::info!("Dialing onion host {}", addr);
 
         let stream = self.client
-            .connect((addr, port))
+            .connect((addr.as_str(), port))
             .await
             .context("Failed to connect to onion service")?;
 

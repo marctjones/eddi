@@ -8,12 +8,13 @@
 //! - No proxy servers - direct Tor connection via Arti
 
 use anyhow::{Context, Result, bail};
-use arti_client::{TorClient, TorClientConfig};
+use arti_client::TorClient;
 use tor_rtcompat::PreferredRuntime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{info, error, debug};
 use tracing_subscriber;
 use clap::Parser;
+use eddi::{onion_dial_host, tor_client_config_for_root, unique_process_arti_root};
 
 /// tor-http-client - Test connections to onion services and websites via Tor
 ///
@@ -122,8 +123,21 @@ async fn http_get_over_tor(
     // Connect via Tor - works for both .onion addresses and regular websites
     // For .onion: direct connection within Tor network
     // For regular sites: connection via Tor exit node (anonymized)
+    let dial_host = if is_onion {
+        onion_dial_host(address)
+    } else {
+        address.to_string()
+    };
+    if is_onion {
+        if !quiet {
+            info!("Onion dial host: {}", dial_host);
+        }
+        if !dial_host.ends_with(".onion") {
+            bail!("Onion dial host lost the .onion suffix: {dial_host}");
+        }
+    }
     let mut stream = tor_client
-        .connect((address, port))
+        .connect((dial_host.as_str(), port))
         .await
         .context("Failed to connect via Tor")?;
 
@@ -257,7 +271,12 @@ async fn main() -> Result<()> {
         }
     }
 
-    let config = TorClientConfig::default();
+    let arti_root = unique_process_arti_root("tor-http-client");
+    let config = tor_client_config_for_root(&arti_root)
+        .context("Failed to configure Arti storage for this client process")?;
+    if !cli.quiet {
+        info!("Arti state directory: {:?}", eddi::arti_state_dir(&arti_root));
+    }
 
     // Use timeout
     let tor_client = tokio::time::timeout(

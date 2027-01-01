@@ -13,7 +13,8 @@ use std::sync::Arc;
 use tracing::{info, warn, error};
 use tracing_subscriber;
 
-use arti_client::{TorClient, TorClientConfig};
+use arti_client::TorClient;
+use eddi::{arti_state_dir, onion_dial_host, tor_client_config_for_root, unique_process_arti_root};
 use tor_rtcompat::PreferredRuntime;
 use tor_hsservice::config::OnionServiceConfigBuilder;
 use tor_hsservice::{RunningOnionService, handle_rend_requests};
@@ -40,7 +41,10 @@ async fn check_tor_bootstrap() -> Result<Arc<TorClient<PreferredRuntime>>> {
 
     match tokio::time::timeout(
         Duration::from_secs(60),
-        TorClient::create_bootstrapped(TorClientConfig::default())
+        TorClient::create_bootstrapped(
+            tor_client_config_for_root(&unique_process_arti_root("tor-check"))
+                .map_err(|e| anyhow::anyhow!(e))?,
+        )
     ).await {
         Ok(Ok(tor_client)) => {
             let elapsed = start.elapsed();
@@ -197,7 +201,7 @@ async fn check_hidden_service_access(tor_client: &TorClient<PreferredRuntime>) -
     info!("Status: Connecting to DuckDuckGo hidden service...");
 
     // DuckDuckGo's well-known onion address
-    let onion_host = "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion";
+    let onion_host = onion_dial_host("duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion");
     info!("  → Starting rendezvous circuit (timeout: 120s)...");
     info!("  → Note: Hidden service connections require additional Tor circuits");
 
@@ -205,7 +209,7 @@ async fn check_hidden_service_access(tor_client: &TorClient<PreferredRuntime>) -
 
     match tokio::time::timeout(
         Duration::from_secs(120),
-        tor_client.connect((onion_host, 80))
+        tor_client.connect((onion_host.as_str(), 80))
     ).await {
         Ok(Ok(mut stream)) => {
             let elapsed = start.elapsed();
@@ -464,12 +468,8 @@ async fn check_hidden_service_roundtrip(
     info!("");
     info!("Status: Connecting to {}...", onion_address);
 
-    // Parse the onion address to extract hostname and port
-    let onion_host = if onion_address.ends_with(".onion") {
-        onion_address.to_string()
-    } else {
-        format!("{}.onion", onion_address)
-    };
+    // Keep the .onion suffix when dialing.
+    let onion_host = onion_dial_host(onion_address);
 
     info!("  → Starting rendezvous to own service (timeout: 180s)...");
     info!("  → Note: This is a newly published service, may take longer");
@@ -601,11 +601,11 @@ fn check_environment() {
     match std::env::var("HOME") {
         Ok(home) => {
             info!("  ✅ HOME directory: {}", home);
-            let arti_dir = format!("{}/.local/share/arti", home);
-            if std::path::Path::new(&arti_dir).exists() {
-                info!("  ✅ Arti state directory exists: {}", arti_dir);
+            let arti_dir = arti_state_dir(&unique_process_arti_root("tor-check"));
+            if arti_dir.exists() {
+                info!("  ✅ Arti state directory exists: {}", arti_dir.display());
             } else {
-                info!("  ℹ️  Arti state directory will be created: {}", arti_dir);
+                info!("  ℹ️  Arti state directory will be created: {}", arti_dir.display());
             }
         }
         Err(_) => {
