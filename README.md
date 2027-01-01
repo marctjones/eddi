@@ -7,242 +7,194 @@ eddi has two goals. The current plan is in [docs/GOALS.md](docs/GOALS.md). The p
 
 The launcher is a Linux demonstration today. The message server is unfinished: its Tor listener does not stay up, and `connect`, `send`, `receive`, and `listen` do not perform real peer messaging. Do not use `eddi-msgsrv` as a messenger.
 
-## Launcher
+## Quick start
 
-**A secure application launcher that exposes web apps only as Tor hidden services.**
+This path exposes the Flask demo as a Tor onion. The demo listens only on a Unix socket. The local machine has no listening TCP ports for the app or the launcher.
 
-The intended local path uses a Unix domain socket and no local TCP listener. The current code still has launcher defects, including key-directory flags that do not control Arti's keystore. See [docs/GOALS.md](docs/GOALS.md) for the repair order.
+You need Rust 1.92 or newer, Python 3, and outbound network access so Arti can reach the Tor network.
 
----
+### 1. Build the binaries
 
-## Quick Start
-
-### 1. Start the Server
+From the repository root:
 
 ```bash
-./eddi-server
+cargo build --release --bins
 ```
 
-This will:
-- Build binaries (first time only)
-- Bootstrap to Tor network
-- Launch a Tor v3 onion service
-- Start the Flask demo app
-- Display your `.onion` address
+The launcher binary is `target/release/eddi`. The Tor HTTP client is `target/release/tor-http-client`.
 
-**Note:** First start takes 30-60 seconds to bootstrap to Tor.
-
-### 2. Connect via Tor
-
-In another terminal:
+### 2. Install the demo app
 
 ```bash
-./eddi-connect
+cd test-apps/flask-demo
+python3 -m venv venv
+./venv/bin/pip install -r requirements.txt
 ```
 
-This pure Tor client will:
-- Auto-detect your server's onion address
-- Connect through Tor network (no proxies)
-- Fetch the web page
+### 3. Start the local app on a Unix socket
 
-Or connect to any URL via Tor:
+Stay in `test-apps/flask-demo`. Bind gunicorn to a Unix socket only:
 
 ```bash
-# Tor hidden services (.onion)
-./eddi-connect http://example.onion:80
-./eddi-connect example.onion/status
-
-# Regular websites (via Tor anonymously)
-./eddi-connect https://check.torproject.org
-./eddi-connect http://httpbin.org/ip
+./venv/bin/gunicorn --bind unix:/tmp/eddi.sock app:app
 ```
 
----
+Confirm the socket exists, then fetch a page through that socket:
 
-## What Makes EDDI Special
+```bash
+ls -l /tmp/eddi.sock
+curl --unix-socket /tmp/eddi.sock http://localhost/
+```
 
-- **Pure Tor** - Uses Arti (Rust Tor implementation), not proxy servers
-- **No IP Exposure** - Never uses IP-based protocols
-- **Unix Domain Sockets** - Secure inter-process communication
-- **Zero TCP Ports** - No network ports exposed on your system
-- **Process Isolation** - Managed child processes
+`curl --unix-socket` talks to the socket file. It does not open a local TCP listener.
 
----
+### 4. Start the launcher
 
-## Manual Build & Test
+In another terminal, from the repository root, connect `eddi` to that socket:
 
-### Build Everything
+```bash
+./target/release/eddi \
+  --no-spawn \
+  --socket /tmp/eddi.sock \
+  --nickname eddi-demo \
+  --key-dir "$HOME/.eddi/onion-services"
+```
+
+`--no-spawn` tells `eddi` that the app is already running. `--socket` is the Unix socket path. `--nickname` names this onion service. `--key-dir` is the directory where Arti stores that nickname's keys.
+
+The first start can take 30-60 seconds while Arti bootstraps. When the onion is ready, `eddi` prints:
+
+```text
+Onion Address:
+     http://<your-address>.onion
+```
+
+Onion keys for this run live under `$HOME/.eddi/onion-services/eddi-demo/`. Reuse the same `--key-dir` and `--nickname` to keep the same `.onion` address.
+
+Press Ctrl+C to stop the launcher. Then stop gunicorn in the first terminal.
+
+### 5. Fetch the onion over Tor
+
+In a third terminal, from the repository root, replace `<your-address>` with the address `eddi` printed. Keep the `.onion` suffix:
+
+```bash
+./target/release/tor-http-client http://<your-address>.onion/
+```
+
+`tor-http-client` dials the onion through Arti and prints the page. The local app still listens only on `/tmp/eddi.sock`.
+
+To see the launcher flags:
+
+```bash
+./target/release/eddi --help
+```
+
+## Spawn gunicorn from the launcher
+
+If gunicorn is on `PATH`, `eddi` can start the demo itself. The app still listens only on the Unix socket:
+
+```bash
+cd test-apps/flask-demo
+source venv/bin/activate
+cd ../..
+./target/release/eddi \
+  --app-dir test-apps/flask-demo \
+  --app-module app:app \
+  --workers 2 \
+  --socket /tmp/eddi.sock \
+  --nickname eddi-demo \
+  --key-dir "$HOME/.eddi/onion-services"
+```
+
+Without `--no-spawn`, `--app-dir` is required. Omit `--no-spawn` only when you want `eddi` to spawn gunicorn.
+
+## Build and tests
 
 ```bash
 ./build.sh
-```
-
-Builds:
-- Rust binaries (eddi, tor-check, tor-http-client)
-- Python virtual environment
-- Flask demo dependencies
-
-### Run Tests
-
-```bash
 ./scripts/run-tests.sh
-```
-
-Runs comprehensive test suite with detailed logging.
-
-### Check Tor Connectivity
-
-```bash
-./scripts/run-tor-check.sh
-# or
 cargo run --bin tor-check
 ```
 
-Diagnostic tool that verifies:
-- DNS resolution
-- Tor network bootstrap
-- Hidden service connections
-- Network isolation
+`build.sh` builds `eddi`, `eddi-msgsrv`, `tor-check`, and `tor-http-client`, then installs the Flask demo dependencies. `tor-check` bootstraps Tor and reports connectivity.
 
----
-
-## Advanced Usage
-
-### Manual HTTP Client
-
-Connect to any URL via Tor directly:
+Debug logging:
 
 ```bash
-# Tor hidden services
-cargo run --release --bin tor-http-client http://example.onion:80
-
-# Regular websites (anonymized via Tor)
-cargo run --release --bin tor-http-client https://check.torproject.org
+RUST_LOG=debug ./target/release/eddi \
+  --no-spawn \
+  --socket /tmp/eddi.sock \
+  --nickname eddi-demo \
+  --key-dir "$HOME/.eddi/onion-services"
 ```
 
-### Environment Variables
-
-```bash
-# Enable debug logging
-RUST_LOG=debug ./eddi-server
-
-# Enable trace logging
-RUST_LOG=trace cargo run --bin tor-check
-```
-
----
-
-## Project Structure
+## Project structure
 
 ```
 eddi/
-├── eddi-server          # Launch Tor hidden service (main command)
-├── eddi-connect         # Connect to any URL via Tor (.onion + clearnet)
-├── eddi-cleanup         # Clean up processes/locks/sockets
-├── build.sh             # Build all binaries + setup environment
-├── src/
-│   ├── main.rs          # Main EDDI application
-│   ├── process.rs       # Process management
-│   └── bin/             # Additional binaries
-│       ├── tor-check.rs        # Tor diagnostics tool
-│       └── tor-http-client.rs  # Pure Arti HTTP client
-├── scripts/             # Development utilities
-│   ├── run-tests.sh            # Test runner with logging
-│   └── run-tor-check.sh        # Diagnostics runner with logging
-├── docs/                # Documentation
-└── test-apps/           # Demo applications
-    └── flask-demo/      # TorPaste - Flask pastebin demo
+├── src/main.rs              # eddi launcher
+├── src/process.rs           # gunicorn spawn and Unix socket permissions
+├── src/bin/tor-http-client.rs
+├── src/bin/tor-check.rs
+├── src/bin/eddi-msgsrv.rs   # unfinished message server
+├── test-apps/flask-demo/    # Flask demo bound to a Unix socket
+├── docs/
+└── build.sh
 ```
-
----
 
 ## Troubleshooting
 
-### "State already locked" Error
+### Unix socket connection test failed
 
-If you see `State already locked` or `Another process is managing the directory`:
+`eddi` tests the Unix socket before serving. Start the app on the same `--socket` path first, or use the spawn path above. If a stale socket file is in the way:
 
-**Quick Fix:**
 ```bash
-# Option 1: Use force mode (kills old processes automatically)
-./eddi-server --force
-
-# Option 2: Use the cleanup tool (interactive)
-./eddi-cleanup
+rm -f /tmp/eddi.sock
 ```
 
-**What's happening:**
-- Another eddi instance is still running, or
-- A previous instance crashed and left lock files behind
+### Arti state is locked
 
-**Manual cleanup:**
+Each nickname keeps Arti state under `--key-dir/<nickname>/state`. Another `eddi` process with the same `--key-dir` and `--nickname` holds that lock. Stop the other process, or choose a different nickname.
+
 ```bash
-# 1. Find and kill running processes
-pgrep -f eddi
-kill <PID>
-
-# 2. Remove Arti lock files
-find ~/.local/share/arti -name "state.lock" -delete
-
-# 3. Clean up sockets
-rm -f /tmp/eddi*.sock
+pgrep -af 'target/release/eddi'
 ```
 
-### DNS Resolution Issues
+Do not delete a live process's state files.
 
-If you see "failed to resolve" errors:
+### Tor bootstrap timeout
 
-```bash
-# Check DNS configuration
-cat /etc/resolv.conf
+Check outbound network access and DNS. Retry with `RUST_LOG=debug` on the `eddi` command.
 
-# Add DNS servers if empty
-echo "nameserver 8.8.8.8" | sudo tee /etc/resolv.conf
-```
+### Flask or gunicorn missing
 
-### Tor Bootstrap Timeout
-
-If Tor takes too long to bootstrap:
-
-1. Check network connectivity
-2. Verify DNS is working
-3. Check firewall allows outbound connections
-4. Try with debug logging: `RUST_LOG=debug ./eddi-server`
-
-### Python/Flask Issues
-
-If Flask demo fails:
+Rebuild the demo environment:
 
 ```bash
-# Rebuild Python environment
 cd test-apps/flask-demo
 rm -rf venv
 python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+./venv/bin/pip install -r requirements.txt
 ```
-
----
 
 ## Documentation
 
-- **[TESTING.md](docs/TESTING.md)** - Testing guide
-- **[DEPLOYMENT.md](docs/DEPLOYMENT.md)** - Deployment guide
-- **[SECURITY.md](docs/SECURITY.md)** - Security documentation
-- **[GOALS.md](docs/GOALS.md)** - Current project goals
-- **[P2P_PLAN.md](docs/P2P_PLAN.md)** - Peer connection design
-- **[GEMINI.md](docs/GEMINI.md)** - Original launcher plan
+- [GOALS.md](docs/GOALS.md) - Current project goals
+- [P2P_PLAN.md](docs/P2P_PLAN.md) - Peer connection design
+- [UDS_CONFIGURATION.md](docs/UDS_CONFIGURATION.md) - Unix socket launcher notes
+- [TESTING.md](docs/TESTING.md) - Testing guide
+- [DEPLOYMENT.md](docs/DEPLOYMENT.md) - Deployment guide
+- [SECURITY.md](docs/SECURITY.md) - Security documentation
+- [GEMINI.md](docs/GEMINI.md) - Original launcher plan
 
----
+The message server remains unfinished. [MSGSRV_QUICKSTART.md](MSGSRV_QUICKSTART.md) records that prototype. It is not a working messenger.
 
 ## Requirements
 
-- **Rust** - Install from [rustup.rs](https://rustup.rs/)
-- **Python 3** - For Flask demo app
-- **Network Access** - To connect to Tor directory authorities
-
----
+- **Rust 1.92 or newer** - Install from [rustup.rs](https://rustup.rs/)
+- **Python 3** - For the Flask demo
+- **Network access** - For Arti to reach the Tor directory authorities
 
 ## License
 
-`Cargo.toml` declares `MIT OR Apache-2.0`. This repository does not yet contain a license file. The earlier README line saying the project is not licensed is out of date.
+`Cargo.toml` declares `MIT OR Apache-2.0`. This repository does not yet contain a license file.
