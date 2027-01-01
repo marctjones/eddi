@@ -36,9 +36,10 @@ use tokio::signal::unix::{signal, SignalKind};
 use futures::StreamExt;
 
 use eddi::{
-    arti_cache_dir, arti_state_dir, restrict_unix_socket, tor_client_config_for_root,
-    ChildProcessManager, ProcessConfig,
+    arti_cache_dir, arti_state_dir, preserve_existing_nickname_keys, restrict_unix_socket,
+    tor_client_config_for_root, ChildProcessManager, ProcessConfig,
 };
+use tokio::signal::unix::Signal;
 
 /// eddi - Serve web applications over Tor via Unix Domain Sockets
 ///
@@ -275,8 +276,25 @@ async fn handle_stream_request(
     Ok(())
 }
 
+/// Return the signal name when SIGINT or SIGTERM is already pending.
+async fn pending_shutdown(sigint: &mut Signal, sigterm: &mut Signal) -> Option<&'static str> {
+    // A completed recv consumes the signal. A zero sleep keeps this check from waiting.
+    tokio::select! {
+        biased;
+        _ = sigint.recv() => Some("SIGINT"),
+        _ = sigterm.recv() => Some("SIGTERM"),
+        _ = tokio::time::sleep(std::time::Duration::ZERO) => None,
+    }
+}
+
 /// Run the complete eddi application
 async fn run_eddi(config: EddiConfig) -> Result<()> {
+    // Install handlers before startup can spawn the child, so SIGINT or
+    // SIGTERM during bootstrap or spawn still runs cleanup.
+    let mut sigint = signal(SignalKind::interrupt()).context("Failed to install SIGINT handler")?;
+    let mut sigterm =
+        signal(SignalKind::terminate()).context("Failed to install SIGTERM handler")?;
+
     info!("=== eddi: Arti-to-UDS Bridge ===");
     info!("Configuration:");
     info!("  Socket path: {:?}", config.socket_path);
@@ -289,15 +307,35 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     info!("Step 1: Initializing Arti Tor client...");
 
     // Store onion keys and Arti state under the directory the flags name.
+    // Copy a nickname that already ran against Arti's default keystore so the
+    // upgraded launcher keeps the same .onion address.
     let key_storage_path = config.get_key_storage_path();
+    if preserve_existing_nickname_keys(&key_storage_path, &config.onion_service_nickname)
+        .context("Failed to preserve existing onion service keys")?
+    {
+        info!(
+            "Imported existing onion keys for nickname '{}' from the previous Arti keystore",
+            config.onion_service_nickname
+        );
+    }
     let tor_config = tor_client_config_for_root(&key_storage_path)
         .context("Failed to configure Arti storage from --key-dir")?;
     info!("Using Arti state directory: {:?}", arti_state_dir(&key_storage_path));
     info!("Using Arti cache directory: {:?}", arti_cache_dir(&key_storage_path));
 
-    let tor_client = TorClient::create_bootstrapped(tor_config)
-        .await
-        .context("Failed to bootstrap Tor client")?;
+    let tor_client = tokio::select! {
+        result = TorClient::create_bootstrapped(tor_config) => {
+            result.context("Failed to bootstrap Tor client")?
+        }
+        _ = sigint.recv() => {
+            info!("Received SIGINT during startup, shutting down...");
+            return Ok(());
+        }
+        _ = sigterm.recv() => {
+            info!("Received SIGTERM during startup, shutting down...");
+            return Ok(());
+        }
+    };
     info!("✓ Tor client bootstrapped successfully");
     info!("");
 
@@ -324,6 +362,11 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     // Wait for the onion address to be available
     info!("Waiting for onion address...");
     let onion_address = loop {
+        if let Some(signal_name) = pending_shutdown(&mut sigint, &mut sigterm).await {
+            info!("Received {signal_name} during startup, shutting down...");
+            drop(onion_service);
+            return Ok(());
+        }
         if let Some(addr) = onion_service.onion_address() {
             break addr;
         }
@@ -359,6 +402,12 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
         info!("✓ Child process is ready and accepting connections");
         restrict_unix_socket(&config.socket_path)
             .context("Failed to restrict Unix socket permissions")?;
+        if let Some(signal_name) = pending_shutdown(&mut sigint, &mut sigterm).await {
+            info!("Received {signal_name} during startup, shutting down...");
+            drop(child);
+            drop(onion_service);
+            return Ok(());
+        }
         Some(child)
     } else {
         info!("Step 3: Skipping child process spawn (--no-spawn)");
@@ -424,6 +473,18 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
             _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
                 // Continue waiting
             }
+            _ = sigint.recv() => {
+                info!("Received SIGINT during startup, shutting down...");
+                drop(onion_service);
+                drop(child_process);
+                return Ok(());
+            }
+            _ = sigterm.recv() => {
+                info!("Received SIGTERM during startup, shutting down...");
+                drop(onion_service);
+                drop(child_process);
+                return Ok(());
+            }
         }
     }
 
@@ -466,10 +527,6 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     let socket_path = Arc::new(config.socket_path.clone());
     let stream_requests = handle_rend_requests(request_stream);
     tokio::pin!(stream_requests);
-
-    let mut sigint = signal(SignalKind::interrupt()).context("Failed to install SIGINT handler")?;
-    let mut sigterm =
-        signal(SignalKind::terminate()).context("Failed to install SIGTERM handler")?;
 
     loop {
         tokio::select! {

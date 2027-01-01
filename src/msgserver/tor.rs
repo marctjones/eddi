@@ -49,6 +49,8 @@ impl TorManager {
     ) -> Result<(String, BoxStream<'static, StreamRequest>)> {
         let key_path = self.key_dir.join(nickname);
         std::fs::create_dir_all(&key_path)?;
+        crate::preserve_existing_nickname_keys(&self.key_dir, nickname)
+            .context("Failed to preserve existing onion service keys")?;
 
         let hs_nickname: HsNickname = nickname.parse()
             .context("Invalid onion service nickname")?;

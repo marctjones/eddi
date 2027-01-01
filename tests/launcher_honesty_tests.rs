@@ -1,9 +1,10 @@
 //! Tests for launcher honesty: onion dialing, key directories, and sockets.
 
 use eddi::{
-    arti_cache_dir, arti_state_dir, launcher_arti_root, onion_dial_host, restrict_unix_socket,
-    unique_process_arti_root,
+    arti_cache_dir, arti_state_dir, launcher_arti_root, onion_dial_host,
+    preserve_nickname_keys_from, restrict_unix_socket, unique_process_arti_root,
 };
+use std::fs;
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -28,6 +29,31 @@ fn launcher_keys_follow_flag_directory() {
     assert_eq!(root, PathBuf::from("/srv/eddi/onion-keys/review"));
     assert!(arti_state_dir(&root).starts_with(key_dir));
     assert!(arti_cache_dir(&root).starts_with(key_dir));
+}
+
+#[test]
+fn upgraded_nickname_keeps_keys_from_the_previous_keystore() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("previous-arti-state");
+    let root = launcher_arti_root(dir.path(), "kept");
+    let source_key = source
+        .join("keystore")
+        .join("hss")
+        .join("kept")
+        .join("ks_hs_id.ed25519_expanded_private");
+    fs::create_dir_all(source_key.parent().unwrap()).unwrap();
+    fs::write(&source_key, b"previous-identity").unwrap();
+
+    assert!(preserve_nickname_keys_from(&source, &root, "kept").unwrap());
+    let copied = fs::read(
+        arti_state_dir(&root)
+            .join("keystore")
+            .join("hss")
+            .join("kept")
+            .join("ks_hs_id.ed25519_expanded_private"),
+    )
+    .unwrap();
+    assert_eq!(copied, b"previous-identity");
 }
 
 #[test]
