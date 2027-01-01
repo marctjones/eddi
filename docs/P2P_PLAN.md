@@ -103,7 +103,7 @@ Use Arti. Do not write a Tor client. Keep the `.onion` suffix on every dial. Giv
 
 A messenger is rebuilt on this library after the connection works.
 
-It uses the authenticated peer session. It does not use the current fortress, broker, short code, or simulated client commands. Message history and delivery belong to the messenger.
+The example application is `eddi-messenger`. It uses the authenticated peer session for identity, pairing, and connect. It does not use the current fortress, broker, short code, or simulated client commands. Message history and delivery belong to the messenger.
 
 ## Launcher relationship
 

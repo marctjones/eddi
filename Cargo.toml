@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/eddi-p2p"]
+members = ["crates/eddi-p2p", "crates/eddi-messenger"]
 
 [package]
 name = "eddi"

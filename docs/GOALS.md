@@ -29,7 +29,7 @@ A new library, `eddi-p2p`, gives an application an authenticated, encrypted conn
 - iroh carries ordinary connections. eddi does not rewrite hole punching or relay protocols.
 - The public API hides iroh and Arti types.
 
-A messenger is an application on this library. It is not the library itself.
+A messenger is an application on this library. It is not the library itself. The example application is `eddi-messenger`.
 
 ## Network goals
 

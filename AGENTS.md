@@ -8,6 +8,7 @@ eddi has two jobs:
 
 1. Keep the hidden-service launcher: a local web application reachable only as a Tor onion, listening on a Unix domain socket, with no local TCP listener.
 2. Add a peer connection library, `eddi-p2p`, so two desktop applications can connect on home networks and on corporate networks.
+3. Rebuild messaging as the example application `eddi-messenger` on that library. History and delivery belong to the messenger.
 
 The current message server is unfinished. Do not treat `eddi-msgsrv` as a working messenger, and do not finish its broker, short code, or simulated client commands.
 
