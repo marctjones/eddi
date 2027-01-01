@@ -17,6 +17,7 @@ pub struct Invite {
     app_id: String,
     peer_id: PeerId,
     relay_url: Option<String>,
+    onion: Option<String>,
     secret: [u8; 16],
     expires_at: u64,
 }
@@ -28,6 +29,8 @@ struct InviteWire {
     peer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     relay: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    onion: Option<String>,
     secret: String,
     exp: u64,
 }
@@ -37,6 +40,7 @@ impl Invite {
         app_id: String,
         peer_id: PeerId,
         relay_url: Option<String>,
+        onion: Option<String>,
         ttl_secs: u64,
     ) -> Self {
         Self {
@@ -44,6 +48,7 @@ impl Invite {
             app_id,
             peer_id,
             relay_url,
+            onion: onion.and_then(|value| crate::onion::normalize_onion(&value)),
             secret: rand::random(),
             expires_at: now_secs().saturating_add(ttl_secs.max(1)),
         }
@@ -59,6 +64,10 @@ impl Invite {
 
     pub fn relay_url(&self) -> Option<&str> {
         self.relay_url.as_deref()
+    }
+
+    pub fn onion(&self) -> Option<&str> {
+        self.onion.as_deref()
     }
 
     pub fn expires_at(&self) -> u64 {
@@ -81,6 +90,7 @@ impl fmt::Display for Invite {
             app: self.app_id.clone(),
             peer: self.peer_id.to_hex(),
             relay: self.relay_url.clone(),
+            onion: self.onion.clone(),
             secret: hex::encode(self.secret),
             exp: self.expires_at,
         };
@@ -96,6 +106,7 @@ impl fmt::Debug for Invite {
             .field("app_id", &self.app_id)
             .field("peer_id", &self.peer_id)
             .field("relay_url", &self.relay_url)
+            .field("onion", &self.onion)
             .field("expires_at", &self.expires_at)
             .finish_non_exhaustive()
     }
@@ -138,11 +149,24 @@ impl FromStr for Invite {
                 ));
             }
         }
+        let onion = match wire.onion {
+            Some(value) => {
+                let host = crate::onion::onion_dial_host(&value);
+                if !host.to_ascii_lowercase().ends_with(".onion") {
+                    return Err(Error::InvalidInvite(
+                        "invite onion name must keep the .onion suffix".into(),
+                    ));
+                }
+                Some(host)
+            }
+            None => None,
+        };
         Ok(Self {
             version: wire.v,
             app_id: wire.app,
             peer_id,
             relay_url: wire.relay,
+            onion,
             secret,
             expires_at: wire.exp,
         })
@@ -174,6 +198,7 @@ mod tests {
             "com.example.notes".into(),
             PeerId::from_bytes([7u8; 32]),
             Some("https://relay.example".into()),
+            None,
             600,
         );
         let text = invite.to_string();

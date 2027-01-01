@@ -62,15 +62,28 @@ pub(crate) async fn bind_corporate_endpoint(
     secret: SecretKey,
     relay: &RelayUrl,
 ) -> Result<Endpoint> {
+    bind_endpoint(secret, relay, false).await
+}
+
+/// Home profile: IP transports stay on so a direct UDP/QUIC path can form.
+/// Port mapping stays off.
+pub(crate) async fn bind_home_endpoint(secret: SecretKey, relay: &RelayUrl) -> Result<Endpoint> {
+    bind_endpoint(secret, relay, true).await
+}
+
+async fn bind_endpoint(secret: SecretKey, relay: &RelayUrl, udp: bool) -> Result<Endpoint> {
     let destination = relay_destination(relay);
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(secret)
         .alpns(vec![ALPN.to_vec()])
-        .clear_ip_transports()
         .clear_address_lookup()
         .relay_mode(RelayMode::custom([relay.clone()]))
         .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .ca_tls_config(CaTlsConfig::system());
+
+    if !udp {
+        builder = builder.clear_ip_transports();
+    }
 
     if let Some(proxy) = system_proxy_url(relay) {
         builder = builder.proxy_url(proxy);

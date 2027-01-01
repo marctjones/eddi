@@ -13,11 +13,17 @@ pub struct Contact {
     peer_id: PeerId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     relay_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    onion: Option<String>,
 }
 
 impl Contact {
-    pub(crate) fn new(peer_id: PeerId, relay_url: Option<String>) -> Self {
-        Self { peer_id, relay_url }
+    pub(crate) fn new(peer_id: PeerId, relay_url: Option<String>, onion: Option<String>) -> Self {
+        Self {
+            peer_id,
+            relay_url,
+            onion: onion.and_then(|value| crate::onion::normalize_onion(&value)),
+        }
     }
 
     pub fn peer_id(&self) -> PeerId {
@@ -26,6 +32,10 @@ impl Contact {
 
     pub fn relay_url(&self) -> Option<&str> {
         self.relay_url.as_deref()
+    }
+
+    pub fn onion(&self) -> Option<&str> {
+        self.onion.as_deref()
     }
 }
 
@@ -61,11 +71,17 @@ pub(crate) fn save_contacts(data_dir: &Path, contacts: &[Contact]) -> Result<()>
     Ok(())
 }
 
-pub(crate) fn upsert_contact(contacts: &mut Vec<Contact>, contact: Contact) {
+pub(crate) fn upsert_contact(contacts: &mut Vec<Contact>, mut contact: Contact) {
     if let Some(existing) = contacts
         .iter_mut()
         .find(|item| item.peer_id() == contact.peer_id())
     {
+        if contact.relay_url.is_none() {
+            contact.relay_url = existing.relay_url.clone();
+        }
+        if contact.onion.is_none() {
+            contact.onion = existing.onion.clone();
+        }
         *existing = contact;
     } else {
         contacts.push(contact);
