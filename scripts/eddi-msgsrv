@@ -84,16 +84,14 @@ send_message() {
         exit 1
     fi
 
-    ensure_built
+    print_warning "The message server is unfinished. The send command does not perform real peer messaging."
 
     cd "$PROJECT_ROOT"
     if [ -n "$server" ]; then
-        cargo run --quiet -- msgsrv send --server "$server" "$msg"
+        cargo run --quiet --bin eddi-msgsrv -- send --server "$server" "$msg"
     else
-        cargo run --quiet -- msgsrv send "$msg"
+        cargo run --quiet --bin eddi-msgsrv -- send "$msg"
     fi
-
-    print_success "Message sent"
 }
 
 # List all fortresses
@@ -139,7 +137,7 @@ cleanup() {
 # Show help
 show_help() {
     cat << EOF
-eddi-msgsrv - Helper script for eddi message server operations
+eddi-msgsrv - Helper script for the unfinished message-server prototype. send reports that the message server is unfinished.
 
 Usage: $0 <command> [arguments]
 
@@ -151,7 +149,7 @@ Commands:
                                     Create a broker for a fortress
                                     Default: namespace=user@example.com
 
-    send-message <message> [server] Send a message
+    send-message <message> [server] Unfinished; reports that the message server is unfinished
 
     list                            List all fortresses
 
@@ -168,7 +166,7 @@ Examples:
     # Create a broker
     $0 create-broker my-server user@example.com
 
-    # Send a message
+    # Send reports that the message server is unfinished
     $0 send-message "Hello, world!" my-server
 
     # List all fortresses

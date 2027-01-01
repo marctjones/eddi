@@ -1,4 +1,5 @@
-// eddi message server binary
+// Unfinished eddi message server binary.
+// connect, send, receive, and listen do not perform real peer messaging.
 
 use clap::Parser;
 use eddi::msgserver::{MsgSrvCli, execute_command};

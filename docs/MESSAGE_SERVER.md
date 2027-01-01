@@ -2,7 +2,7 @@
 
 > This document describes an unfinished prototype. The Tor listener does not stay up, and the client commands do not perform real messaging. Do not finish the broker or the short-code handshake. Current goals are in [GOALS.md](GOALS.md). Messaging will be rebuilt later as an application on the peer library in [P2P_PLAN.md](P2P_PLAN.md).
 
-A secure, decentralized message passing system built on Tor hidden services using the Introduction/Rendezvous pattern.
+This unfinished prototype is not a working messenger. `connect`, `send`, `receive`, and `listen` report that the message server is unfinished.
 
 ## Table of Contents
 
@@ -125,45 +125,28 @@ Namespace: user@example.com
 Short Code: ABC-XYZ
 Valid for: 120 seconds
 
-Share this code with your client:
-  Code: ABC-XYZ
-  Namespace: user@example.com
+The message server is unfinished. The connect command does not perform real peer messaging.
 ```
 
-#### 3. Client Connects
+#### 3. Client connect, send, receive, and listen
 
-On the client machine:
+These commands are unfinished. The real binary is `eddi-msgsrv`. Each command reports that the message server is unfinished and does not perform real peer messaging.
 
 ```bash
-./target/release/eddi msgsrv connect \
+./target/release/eddi-msgsrv connect \
     --code ABC-XYZ \
     --namespace user@example.com
+./target/release/eddi-msgsrv send "Hello, fortress!"
+./target/release/eddi-msgsrv receive --once
+./target/release/eddi-msgsrv listen
 ```
 
 Output:
 ```
-Searching for broker...
-Found broker at timestamp 1234567890
-Performing handshake...
-Received fortress address: my-server
-Access token: XYZ123...
-Connected to fortress!
-```
-
-#### 4. Send Messages
-
-```bash
-./target/release/eddi msgsrv send "Hello, fortress!"
-```
-
-#### 5. Receive Messages
-
-```bash
-# One-time receive
-./target/release/eddi msgsrv receive --once
-
-# Continuous listening
-./target/release/eddi msgsrv listen
+Error: The message server is unfinished. The connect command does not perform real peer messaging.
+Error: The message server is unfinished. The send command does not perform real peer messaging.
+Error: The message server is unfinished. The receive command does not perform real peer messaging.
+Error: The message server is unfinished. The listen command does not perform real peer messaging.
 ```
 
 ## Commands
@@ -216,42 +199,29 @@ eddi msgsrv list-brokers
 
 ### Client Operations
 
-#### Connect to Fortress
+#### Connect, send, receive, and listen
+
+These commands are unfinished. They parse the flags below, then report that the message server is unfinished. They do not connect, send, receive, or listen.
 
 ```bash
-eddi msgsrv connect --code <CODE> --namespace <ID> [OPTIONS]
+eddi-msgsrv connect --code <CODE> --namespace <ID> [OPTIONS]
+eddi-msgsrv send <MESSAGE> [--server <NAME>]
+eddi-msgsrv receive [OPTIONS]
+eddi-msgsrv listen [OPTIONS]
 ```
 
-Options:
+Connect options:
 - `--code <CODE>`: Short code from broker (required)
 - `--namespace <ID>`: Namespace (required)
 - `--time-window <MINUTES>`: Search window (default: 5)
 - `--alias <NAME>`: Alias for this connection
 
-#### Send Message
-
-```bash
-eddi msgsrv send <MESSAGE> [--server <NAME>]
-```
-
-#### Receive Messages
-
-```bash
-eddi msgsrv receive [OPTIONS]
-```
-
-Options:
+Receive options:
 - `--server <NAME>`: Server name or alias
 - `--once`: Retrieve once and exit
 - `--since <TIMESTAMP>`: Only messages since timestamp
 
-#### Listen for Messages
-
-```bash
-eddi msgsrv listen [OPTIONS]
-```
-
-Options:
+Listen options:
 - `--server <NAME>`: Server name or alias
 - `--daemon`: Run as system daemon
 - `--background`: Run in background (detach from terminal)
@@ -301,7 +271,7 @@ The `scripts/eddi-msgsrv` helper provides convenience functions:
 # Create broker
 ./scripts/eddi-msgsrv create-broker my-server user@example.com
 
-# Send message
+# Send message (unfinished; reports that the message server is unfinished)
 ./scripts/eddi-msgsrv send-message "Hello!" my-server
 
 # List fortresses
@@ -381,12 +351,7 @@ If clients can't connect:
 
 ### Message Delivery
 
-If messages aren't delivered:
-
-1. Check message hasn't expired (check TTL)
-2. Verify client is authenticated: `eddi msgsrv list-clients --fortress <NAME>`
-3. Ensure fortress is running
-4. Check client is listening
+`send`, `receive`, and `listen` report that the message server is unfinished. They do not deliver messages.
 
 ### State Issues
 

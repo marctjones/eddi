@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 /// Message server CLI commands
 #[derive(Debug, Parser)]
-#[command(name = "msgsrv")]
-#[command(about = "Secure message passing system with Tor hidden services")]
+#[command(name = "eddi-msgsrv")]
+#[command(about = "Unfinished message-server prototype. connect, send, receive, and listen do not perform real peer messaging.")]
 pub struct MsgSrvCli {
     #[command(subcommand)]
     pub command: MsgSrvCommand,
@@ -53,7 +53,7 @@ pub enum MsgSrvCommand {
         local_only: bool,
     },
 
-    /// Connect to an eddi messaging server via broker
+    /// Connect via broker (unfinished; does not perform real peer messaging)
     Connect {
         /// Short code for broker discovery (e.g., ABC-XYZ)
         #[arg(short, long)]
@@ -72,7 +72,7 @@ pub enum MsgSrvCommand {
         alias: Option<String>,
     },
 
-    /// Send a message
+    /// Send a message (unfinished; does not perform real peer messaging)
     Send {
         /// Message content
         message: String,
@@ -82,7 +82,7 @@ pub enum MsgSrvCommand {
         server: Option<String>,
     },
 
-    /// Receive messages
+    /// Receive messages (unfinished; does not perform real peer messaging)
     Receive {
         /// Server name or alias (default: last connected)
         #[arg(short, long)]
@@ -97,7 +97,7 @@ pub enum MsgSrvCommand {
         since: Option<u64>,
     },
 
-    /// Listen for messages (continuous mode)
+    /// Listen for messages (unfinished; does not perform real peer messaging)
     Listen {
         /// Server name or alias (default: last connected)
         #[arg(short, long)]
@@ -200,7 +200,7 @@ mod tests {
     fn test_cli_parsing() {
         // Test create-server command (default Tor mode)
         let args = vec![
-            "msgsrv",
+            "eddi-msgsrv",
             "create-server",
             "--name",
             "my-server",
@@ -213,7 +213,7 @@ mod tests {
 
         // Test create-server with local-only flag
         let args_local = vec![
-            "msgsrv",
+            "eddi-msgsrv",
             "create-server",
             "--name",
             "my-server",

@@ -1,8 +1,8 @@
-// Message server module for CLI message passing system
+// Unfinished message-server module.
 //
-// This module provides a lightweight message broker that enables
-// command-line message passing between multiple clients with support
-// for message expiration, authentication, and Tor hidden services.
+// The broker, short code, and simulated connect, send, receive, and listen
+// commands are not a working messenger. Do not finish those paths. Messaging
+// will be rebuilt later on the peer connection library.
 
 pub mod message;
 pub mod storage;

@@ -1,8 +1,8 @@
 # eddi Message Server - Quick Start Guide
 
-> The message server is unfinished. Commands below that claim to connect, send, receive, or listen do not perform real peer messaging, and Tor mode does not keep the onion service running. Do not use this guide as a working messenger. See [docs/GOALS.md](docs/GOALS.md) and [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
+> The message server is unfinished. `connect`, `send`, `receive`, and `listen` report that the message server is unfinished and do not perform real peer messaging. Tor mode does not keep the onion service running. Do not use this guide as a working messenger. See [docs/GOALS.md](docs/GOALS.md) and [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
 
-A secure, decentralized message passing system with the Introduction/Rendezvous pattern.
+This file records the unfinished message-server prototype. It is not a working messenger.
 
 ## 🚀 Quick Start
 
@@ -59,60 +59,29 @@ Creating broker for server: my-server
   Broker ID: a1b2c3d4e5f6...
 
 💡 Share with your client:
+  The message server is unfinished. The connect command does not perform real peer messaging.
   eddi-msgsrv connect --code H7K-9M3 --namespace user@example.com
 
 ⏳ Waiting for client connection...
 ```
 
-### 3. Connect as Client
+### 3. Connect, send, receive, and listen
 
-In another terminal:
+These commands are unfinished. They report that the message server is unfinished and do not connect, send, receive, or listen.
 
 ```bash
 eddi-msgsrv connect --code H7K-9M3 --namespace user@example.com
-```
-
-**Output:**
-```
-🔍 Searching for broker...
-  Code: H7K-9M3
-  Namespace: user@example.com
-  Time window: ±5 minutes
-  Trying 11 possible timestamps...
-✓ Found broker at timestamp 1234567890
-  Broker ID: a1b2c3d4e5f6...
-
-✓ Handshake successful!
-  Server: server-address.onion
-  Access token: XYZ123AB...
-
-✓ Connected to server!
-```
-
-### 4. Send a Message
-
-```bash
 eddi-msgsrv send "Hello, server!"
-```
-
-**Output:**
-```
-📤 Sending message to: server-address.onion
-  Message: Hello, server!
-✓ Message sent
-```
-
-### 5. Listen for Messages
-
-```bash
+eddi-msgsrv receive --once
 eddi-msgsrv listen
 ```
 
 **Output:**
 ```
-👂 Listening for messages on: default
-  Mode: Foreground
-  (Press Ctrl+C to stop)
+Error: The message server is unfinished. The connect command does not perform real peer messaging.
+Error: The message server is unfinished. The send command does not perform real peer messaging.
+Error: The message server is unfinished. The receive command does not perform real peer messaging.
+Error: The message server is unfinished. The listen command does not perform real peer messaging.
 ```
 
 ## 🎯 Common Commands
@@ -160,7 +129,7 @@ eddi-msgsrv disconnect my-server
 # Create broker
 ./scripts/eddi-msgsrv create-broker my-server user@example.com
 
-# Send message
+# Send message (unfinished; reports that the message server is unfinished)
 ./scripts/eddi-msgsrv send-message "Hello!" my-server
 
 # Show status
@@ -192,7 +161,7 @@ cargo test --test msgserver_tests
 
 **Q: Do messages go over Tor by default?**
 
-**A: YES! Tor is enabled by default for secure, anonymous messaging.**
+**A: The message server is unfinished. Tor mode does not keep the onion service running, and client commands do not perform real messaging.**
 
 **Two Modes Available:**
 
@@ -268,15 +237,9 @@ Future (Broker Tor + Client Connector):
 
 ## 🐛 Troubleshooting
 
-### Broker Not Found
+### Connect, send, receive, or listen
 
-```bash
-# Increase search window
-eddi-msgsrv connect --code ABC-XYZ --namespace user@example.com --time-window 10
-
-# Check time synchronization
-timedatectl status
-```
+These commands report that the message server is unfinished. They do not search for a broker or deliver messages.
 
 ### Connection Issues
 
@@ -313,40 +276,16 @@ See [docs/MESSAGE_SERVER.md](docs/MESSAGE_SERVER.md) for comprehensive documenta
 - Tor integration
 - API reference
 
-## 🚦 What's Working
+## 🚦 What is unfinished
 
-✅ **Core Functionality**
-- Server creation and management
-- Broker creation with code generation
-- Client handshake simulation
-- Message protocol
-- State persistence (SQLite)
-- Multi-instance support
+- `connect`, `send`, `receive`, and `listen` report that the message server is unfinished.
+- Those commands do not perform real peer messaging.
+- Tor mode does not keep the onion service running.
+- Do not treat the broker, short code, or simulated client commands as a working messenger.
 
-✅ **CLI Commands**
-- All 15 commands implemented
-- Help system
-- Color-coded output
-- Error handling
+## 🔨 Do not finish this prototype
 
-✅ **Testing**
-- 19 unit tests (all passing)
-- 10 integration tests (all passing)
-- Test automation scripts
-
-## 🔨 What's Next (Future Enhancements)
-
-✅ **Tor Integration (Partially Complete)**
-- ✅ Server onion services (Phase 2.1)
-- ✅ Hybrid mode (Unix + Tor listeners)
-- ⏳ Ephemeral broker onion addresses (Phase 2.2)
-- ⏳ Client Tor connector (Phase 2.3)
-- ⏳ Client authorization / stealth mode (Phase 3)
-
-⏳ **Real Message Passing**
-- Unix socket client implementation
-- Actual message send/receive
-- Real-time broadcasting
+The current broker, short code, and simulated `connect`, `send`, `receive`, and `listen` commands stay unfinished. Messaging will be rebuilt later on the peer library in [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
 
 ⏳ **Daemon Modes**
 - Systemd integration
@@ -379,20 +318,12 @@ eddi-msgsrv create-server --name remote-server --ttl 10
 # 🧅 Onion Address: abc123def456ghijklmno789.onion
 #   (Accessible via Tor network)
 
-# Local clients connect via Unix socket (fast)
+# These client commands report that the message server is unfinished.
 eddi-msgsrv send "Hello local!" --server remote-server
-
-# Remote clients will connect via Tor (when Phase 2.3 is complete)
-# eddi-msgsrv connect --code H7K-9M3 --namespace myteam@example.com
+eddi-msgsrv connect --code H7K-9M3 --namespace myteam@example.com
 ```
 
-**Use case:** Secure remote access without exposing IP addresses, perfect for:
-- Censorship-resistant communication
-- Anonymous coordination
-- Privacy-focused messaging
-- Remote team collaboration
-
-**Note:** Tor is now the default! No need for `--onion` flag.
+This scenario is not a working messenger. `send` and `connect` report that the message server is unfinished.
 
 ### Scenario 1: Team Collaboration
 
@@ -407,11 +338,8 @@ eddi-msgsrv create-broker --server team-chat --namespace alice@team.com
 eddi-msgsrv create-broker --server team-chat --namespace bob@team.com
 # Share code: P2R-5X8
 
-# Team members connect
+# Connect, send, and listen report that the message server is unfinished.
 eddi-msgsrv connect --code H7K-9M3 --namespace alice@team.com --alias team-chat
-eddi-msgsrv connect --code P2R-5X8 --namespace bob@team.com --alias team-chat
-
-# Everyone can now send/receive
 eddi-msgsrv send "Hello team!" --server team-chat
 eddi-msgsrv listen --server team-chat
 ```
