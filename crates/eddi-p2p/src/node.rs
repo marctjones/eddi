@@ -1,11 +1,11 @@
-use crate::connection::{map_connect_error, Connection};
+use crate::connection::Connection;
 use crate::contact::{load_contacts, save_contacts, upsert_contact, Contact};
 use crate::error::{Error, Result};
 use crate::identity::Identity;
 use crate::invite::{now_secs, Invite};
 use crate::relay::{
-    bind_corporate_endpoint, blocked_error, parse_named_relay, relay_destination,
-    require_named_relay, wait_for_named_relay, DEFAULT_RELAY_URL,
+    bind_corporate_endpoint, map_dial_failure, parse_named_relay, require_named_relay,
+    wait_for_named_relay, DEFAULT_RELAY_URL,
 };
 use crate::wire::{read_handshake, write_handshake, Handshake, ALPN};
 use crate::PeerId;
@@ -206,17 +206,16 @@ impl Node {
         self.ensure_named_relay().await?;
 
         let addr = endpoint_addr(invite.peer_id(), Some(&self.inner.relay))?;
-        let destination = relay_destination(&self.inner.relay);
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.inner.endpoint.connect(addr, ALPN))
             .await
             .map_err(|_| {
-                blocked_error(
+                map_dial_failure(
                     &self.inner.endpoint,
                     &self.inner.relay,
                     "timed out dialing the inviter through the named relay",
                 )
             })?
-            .map_err(|err| map_connect_error(&destination, err))?;
+            .map_err(|err| map_dial_failure(&self.inner.endpoint, &self.inner.relay, err))?;
 
         let remote = peer_from_public(conn.remote_id());
         if remote != invite.peer_id() {
@@ -266,17 +265,16 @@ impl Node {
         require_named_relay(&self.inner.relay, contact.relay_url())?;
         self.ensure_named_relay().await?;
         let addr = endpoint_addr(peer, Some(&self.inner.relay))?;
-        let destination = relay_destination(&self.inner.relay);
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.inner.endpoint.connect(addr, ALPN))
             .await
             .map_err(|_| {
-                blocked_error(
+                map_dial_failure(
                     &self.inner.endpoint,
                     &self.inner.relay,
                     "timed out dialing the paired peer through the named relay",
                 )
             })?
-            .map_err(|err| map_connect_error(&destination, err))?;
+            .map_err(|err| map_dial_failure(&self.inner.endpoint, &self.inner.relay, err))?;
         let remote = peer_from_public(conn.remote_id());
         if remote != peer {
             conn.close(1u8.into(), b"identity mismatch");

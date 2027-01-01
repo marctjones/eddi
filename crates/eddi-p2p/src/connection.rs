@@ -1,4 +1,4 @@
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::wire::{read_frame, write_frame};
 use crate::PeerId;
 use iroh::endpoint::{Connection as IrohConnection, RecvStream, SendStream};
@@ -89,8 +89,4 @@ impl Drop for Connection {
     fn drop(&mut self) {
         self.inner.close(0u8.into(), b"done");
     }
-}
-
-pub(crate) fn map_connect_error(destination: &str, err: impl std::fmt::Display) -> Error {
-    crate::relay::map_relay_failure(destination, err)
 }

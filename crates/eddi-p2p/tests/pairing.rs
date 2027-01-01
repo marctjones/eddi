@@ -161,6 +161,32 @@ async fn unknown_peer_cannot_connect() {
 }
 
 #[tokio::test]
+async fn offline_paired_peer_is_unreachable_when_the_relay_is_up() {
+    let dir = TempDir::new().unwrap();
+    let alice = start_node(&dir, "alice").await;
+    let bob = start_node(&dir, "bob").await;
+    let alice_id = alice.peer_id();
+
+    let pending = alice.invite(Duration::from_secs(120)).await.unwrap();
+    let invite = pending.invite().clone();
+    let join = tokio::spawn({
+        let bob = bob.clone();
+        async move { bob.join(&invite).await }
+    });
+    pending.accepted().await.unwrap();
+    join.await.unwrap().unwrap();
+
+    alice.close().await;
+    let err = bob.connect(alice_id).await.unwrap_err();
+    assert!(
+        matches!(err, Error::Unreachable(_)),
+        "offline peer should be unreachable, got {err}"
+    );
+
+    bob.close().await;
+}
+
+#[tokio::test]
 async fn expired_invite_is_refused() {
     let dir = TempDir::new().unwrap();
     let alice = start_node(&dir, "alice").await;

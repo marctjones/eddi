@@ -72,7 +72,7 @@ pub(crate) async fn bind_corporate_endpoint(
         .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
         .ca_tls_config(CaTlsConfig::system());
 
-    if let Some(proxy) = system_proxy_url(relay.host_str().unwrap_or("")) {
+    if let Some(proxy) = system_proxy_url(relay) {
         builder = builder.proxy_url(proxy);
     }
 
@@ -123,10 +123,25 @@ pub(crate) fn blocked_error(endpoint: &Endpoint, relay: &RelayUrl, fallback: &st
     }
 }
 
-pub(crate) fn map_relay_failure(destination: &str, err: impl std::fmt::Display) -> Error {
-    Error::RelayBlocked {
-        destination: destination.to_string(),
-        detail: err.to_string(),
+pub(crate) fn named_relay_is_connected(endpoint: &Endpoint, relay: &RelayUrl) -> bool {
+    let mut watcher = endpoint.home_relay_status();
+    watcher.get().into_iter().any(|status| {
+        status.is_connected() && relays_match(&status.url().to_string(), &relay.to_string())
+    })
+}
+
+/// Map a dial failure after the named relay has already passed preflight.
+///
+/// A healthy relay with an offline peer is unreachable, not a blocked relay.
+pub(crate) fn map_dial_failure(
+    endpoint: &Endpoint,
+    relay: &RelayUrl,
+    err: impl std::fmt::Display,
+) -> Error {
+    if named_relay_is_connected(endpoint, relay) {
+        Error::Unreachable(err.to_string())
+    } else {
+        blocked_error(endpoint, relay, &err.to_string())
     }
 }
 
