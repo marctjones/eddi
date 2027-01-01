@@ -1,6 +1,6 @@
 # Testing Guide
 
-> `cargo test` requires Rust 1.86 or newer, because the pinned `arti-client` 0.36 release needs that toolchain. Current goals are in [GOALS.md](GOALS.md).
+> `cargo test` requires Rust 1.92 or newer, because the pinned `arti-client` 0.49 release needs that toolchain. Current goals are in [GOALS.md](GOALS.md).
 
 This document describes the test suite organization, best practices, and coverage for the eddi project.
 

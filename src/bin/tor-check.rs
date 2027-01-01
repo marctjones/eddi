@@ -24,7 +24,7 @@ use tokio::sync::oneshot;
 use futures::StreamExt;
 
 /// Check 1: Bootstrap connection to Tor network
-async fn check_tor_bootstrap() -> Result<TorClient<PreferredRuntime>> {
+async fn check_tor_bootstrap() -> Result<Arc<TorClient<PreferredRuntime>>> {
     info!("╔═══════════════════════════════════════════════════════════╗");
     info!("║ CHECK 1: Tor Network Bootstrap                           ║");
     info!("╚═══════════════════════════════════════════════════════════╝");
@@ -339,6 +339,12 @@ async fn check_hidden_service_publish(
             error!("  • Hidden service directory upload failed");
             error!("");
             e
+        })?
+        .ok_or_else(|| {
+            error!("");
+            error!("❌ CHECK 4 FAILED: Onion service is disabled");
+            error!("");
+            anyhow::anyhow!("Onion service is disabled")
         })?;
 
     info!("  → Onion service launched successfully");

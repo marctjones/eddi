@@ -176,9 +176,9 @@ eddi uses **Arti** (Rust Tor implementation) for onion services:
 
 ```toml
 [dependencies]
-arti-client = { version = "0.36", features = ["onion-service-service"] }
-tor-hsservice = "0.36"
-tor-rtcompat = "0.36"
+arti-client = { version = "0.49", features = ["onion-service-service"] }
+tor-hsservice = "0.49"
+tor-rtcompat = "0.49"
 ```
 
 ### Code Structure

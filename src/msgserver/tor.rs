@@ -32,10 +32,7 @@ impl TorManager {
 
         tracing::info!("✓ Tor client bootstrapped successfully");
 
-        Ok(Self {
-            client: Arc::new(client),
-            key_dir,
-        })
+        Ok(Self { client, key_dir })
     }
 
     /// Get the Tor client
@@ -63,7 +60,8 @@ impl TorManager {
 
         let (onion_service, request_stream) = self.client
             .launch_onion_service(svc_config)
-            .context("Failed to launch onion service")?;
+            .context("Failed to launch onion service")?
+            .context("Onion service is disabled")?;
 
         // Wait for onion address (poll until available)
         tracing::info!("Waiting for onion address...");
