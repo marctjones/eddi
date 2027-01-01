@@ -113,7 +113,7 @@ async fn test_async_feature() {
 
 ```bash
 # Run all unit tests (fast)
-cargo test
+cargo test --workspace
 
 # Run all tests including ignored ones
 cargo test -- --ignored

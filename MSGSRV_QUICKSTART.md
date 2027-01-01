@@ -285,7 +285,7 @@ See [docs/MESSAGE_SERVER.md](docs/MESSAGE_SERVER.md) for comprehensive documenta
 
 ## 🔨 Do not finish this prototype
 
-The current broker, short code, and simulated `connect`, `send`, `receive`, and `listen` commands stay unfinished. Messaging will be rebuilt later on the peer library in [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
+The current broker, short code, and simulated `connect`, `send`, `receive`, and `listen` commands stay unfinished. Messaging is the example application `eddi-messenger` on the peer library in [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
 
 ⏳ **Daemon Modes**
 - Systemd integration

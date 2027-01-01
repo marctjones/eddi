@@ -30,6 +30,8 @@ if [ $? -eq 0 ]; then
     echo -e "${GREEN}✓ Rust binaries built successfully${NC}"
     echo "  Binaries available in: target/release/"
     echo "  - eddi (main application)"
+    echo "  - eddi-p2p (peer library CLI)"
+    echo "  - eddi-messenger (example messenger)"
     echo "  - tor-check (Tor diagnostics)"
     echo "  - tor-http-client (HTTP client over Tor)"
 else

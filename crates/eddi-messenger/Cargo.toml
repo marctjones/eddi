@@ -1,0 +1,29 @@
+[package]
+name = "eddi-messenger"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+authors = ["marctjones"]
+description = "Example messenger on eddi-p2p. History and delivery belong to this application."
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "eddi_messenger"
+path = "src/lib.rs"
+
+[[bin]]
+name = "eddi-messenger"
+path = "src/bin/eddi-messenger.rs"
+
+[dependencies]
+eddi-p2p = { path = "../eddi-p2p" }
+tokio = { version = "1.35", features = ["full"] }
+thiserror = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.8"
+hex = "0.4"
+clap = { version = "4.5", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.8"

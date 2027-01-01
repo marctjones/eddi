@@ -10,7 +10,7 @@ Home mode is selected with `--profile home`. The library does not infer home mod
 
 The default named relay is `https://use1-1.relay.n0.iroh.link`. That public relay is for experiments. A lasting deployment should use a relay the publisher runs. Pass `--relay` to name a different HTTPS relay. Both peers must use the same named relay.
 
-This crate does not implement messaging. It does not use the unfinished message-server short code.
+This crate does not implement messaging. The example messenger is `eddi-messenger`. It does not use the unfinished message-server short code.
 
 Destinations the corporate profile uses:
 
