@@ -44,6 +44,10 @@ impl Connection {
     pub fn close(&self) {
         self.inner.close(0u8.into(), b"done");
     }
+
+    pub async fn closed(&self) {
+        let _ = self.inner.closed().await;
+    }
 }
 
 impl std::fmt::Debug for Connection {

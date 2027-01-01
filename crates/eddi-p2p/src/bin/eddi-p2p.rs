@@ -90,7 +90,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("received={}", String::from_utf8_lossy(&message));
             conn.send(b"pong").await?;
             println!("sent=pong");
-            conn.close();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn.closed()).await;
         }
         Command::Connect { peer, message } => {
             println!("peer_id={}", node.peer_id());
@@ -103,6 +103,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let reply = conn.recv().await?;
             println!("received={}", String::from_utf8_lossy(&reply));
             conn.close();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), conn.closed()).await;
         }
     }
     node.close().await;
