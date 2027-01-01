@@ -27,7 +27,7 @@ use clap::Parser;
 use arti_client::TorClient;
 use tor_hsservice::config::OnionServiceConfigBuilder;
 use tor_hsservice::{StreamRequest, handle_rend_requests};
-use tor_proto::client::stream::IncomingStreamRequest;
+use tor_proto::stream::IncomingStreamRequest;
 use tor_cell::relaycell::msg::Connected;
 use safelog::DisplayRedacted;
 
@@ -216,7 +216,7 @@ async fn handle_stream_request(
 ) -> Result<()> {
     match stream_request.request() {
         IncomingStreamRequest::Begin(begin) => {
-            let port = begin.port();
+            let port = begin.port().get();
             info!("Incoming connection request on port {}", port);
 
             // Only accept connections on port 80 (or configured ports)
@@ -317,7 +317,8 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     info!("Launching onion service '{}'...", config.onion_service_nickname);
     let (onion_service, request_stream) = tor_client
         .launch_onion_service(svc_config)
-        .context("Failed to launch onion service")?;
+        .context("Failed to launch onion service")?
+        .context("Onion service is disabled")?;
 
     info!("✓ Onion service launched");
 

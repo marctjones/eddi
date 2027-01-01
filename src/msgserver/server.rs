@@ -14,7 +14,7 @@ use tokio::sync::{mpsc, RwLock};
 use uuid::Uuid;
 use futures::StreamExt;
 use tor_hsservice::StreamRequest;
-use tor_proto::client::stream::IncomingStreamRequest;
+use tor_proto::stream::IncomingStreamRequest;
 use tor_cell::relaycell::msg::Connected;
 
 /// A running server instance (Fortress or Broker)
@@ -149,7 +149,7 @@ impl ServerInstance {
         // Check the stream request type and accept only Begin requests
         match stream_request.request() {
             IncomingStreamRequest::Begin(begin) => {
-                let port = begin.port();
+                let port = begin.port().get();
                 tracing::debug!("🧅 Onion connection request on port {}", port);
 
                 // Accept the connection
