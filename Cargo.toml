@@ -1,3 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["crates/eddi-p2p"]
+
 [package]
 name = "eddi"
 version = "0.1.0"
