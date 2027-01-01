@@ -227,11 +227,15 @@ eddi-msgsrv create-server --name my-server --ttl 5 --local-only
 
 **Key Change:** Tor is now the **default**! Use `--local-only` to disable Tor, not `--onion` to enable it.
 
-**Planned (Client connector):**
+**Client connect, send, receive, and listen:**
+
+These commands are unfinished. They report that the message server is unfinished and do not perform real peer messaging.
 
 ```bash
-# Connect to server via Tor (coming soon)
 eddi-msgsrv connect --code XYZ-123 --namespace user@example.com
+eddi-msgsrv send "Hello"
+eddi-msgsrv receive --once
+eddi-msgsrv listen
 ```
 
 ## Testing Plan

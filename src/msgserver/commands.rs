@@ -7,6 +7,22 @@ use std::time::Duration;
 
 /// Execute a message server command
 pub async fn execute_command(command: MsgSrvCommand) -> Result<()> {
+    match command {
+        MsgSrvCommand::Connect { .. } => {
+            return report_unfinished_client_command("connect");
+        }
+        MsgSrvCommand::Send { .. } => {
+            return report_unfinished_client_command("send");
+        }
+        MsgSrvCommand::Receive { .. } => {
+            return report_unfinished_client_command("receive");
+        }
+        MsgSrvCommand::Listen { .. } => {
+            return report_unfinished_client_command("listen");
+        }
+        _ => {}
+    }
+
     let state_dir = MsgSrvCli::state_dir();
     std::fs::create_dir_all(&state_dir)
         .context("Failed to create state directory")?;
@@ -21,18 +37,10 @@ pub async fn execute_command(command: MsgSrvCommand) -> Result<()> {
         MsgSrvCommand::CreateBroker { server, namespace, timeout, local_only } => {
             handle_create_broker(server_manager, state_manager, server, namespace, timeout, local_only).await
         }
-        MsgSrvCommand::Connect { code, namespace, time_window, alias } => {
-            handle_connect(state_manager, code, namespace, time_window, alias).await
-        }
-        MsgSrvCommand::Send { message, server } => {
-            handle_send(state_manager, message, server).await
-        }
-        MsgSrvCommand::Receive { server, once, since } => {
-            handle_receive(state_manager, server, once, since).await
-        }
-        MsgSrvCommand::Listen { server, daemon, background } => {
-            handle_listen(state_manager, server, daemon, background).await
-        }
+        MsgSrvCommand::Connect { .. } => report_unfinished_client_command("connect"),
+        MsgSrvCommand::Send { .. } => report_unfinished_client_command("send"),
+        MsgSrvCommand::Receive { .. } => report_unfinished_client_command("receive"),
+        MsgSrvCommand::Listen { .. } => report_unfinished_client_command("listen"),
         MsgSrvCommand::ListServers { verbose } => {
             handle_list_servers(state_manager, verbose).await
         }
@@ -62,6 +70,60 @@ pub async fn execute_command(command: MsgSrvCommand) -> Result<()> {
         }
         MsgSrvCommand::Cleanup { force } => {
             handle_cleanup(state_manager, force).await
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unfinished_client_commands_report_unfinished() {
+        for (command, name) in [
+            (
+                MsgSrvCommand::Connect {
+                    code: "ABC-XYZ".to_string(),
+                    namespace: "user@example.com".to_string(),
+                    time_window: 5,
+                    alias: None,
+                },
+                "connect",
+            ),
+            (
+                MsgSrvCommand::Send {
+                    message: "hello".to_string(),
+                    server: None,
+                },
+                "send",
+            ),
+            (
+                MsgSrvCommand::Receive {
+                    server: None,
+                    once: true,
+                    since: None,
+                },
+                "receive",
+            ),
+            (
+                MsgSrvCommand::Listen {
+                    server: None,
+                    daemon: false,
+                    background: false,
+                },
+                "listen",
+            ),
+        ] {
+            let err = execute_command(command).await.expect_err(name);
+            let text = format!("{err:#}");
+            assert!(
+                text.contains("The message server is unfinished."),
+                "{name} error was {text}"
+            );
+            assert!(
+                text.contains(&format!("The {name} command does not perform real peer messaging.")),
+                "{name} error was {text}"
+            );
         }
     }
 }
@@ -151,6 +213,7 @@ async fn handle_create_broker(
     println!("  Broker ID: {}", broker_handshake.identifier());
 
     println!("\n💡 Share with your client:");
+    println!("  The message server is unfinished. The connect command does not perform real peer messaging.");
     println!("  eddi-msgsrv connect --code {} --namespace {}", code, namespace);
 
     // Create the broker instance
@@ -166,141 +229,14 @@ async fn handle_create_broker(
     Ok(())
 }
 
-async fn handle_connect(
-    state_manager: Arc<StateManager>,
-    code: String,
-    namespace: String,
-    time_window: i64,
-    alias: Option<String>,
-) -> Result<()> {
-    println!("🔍 Searching for broker...");
-    println!("  Code: {}", code);
-    println!("  Namespace: {}", namespace);
-    println!("  Time window: ±{} minutes", time_window);
+const UNFINISHED_MESSAGE_SERVER: &str = "The message server is unfinished.";
 
-    let client_handshake = ClientHandshake::new(namespace.clone(), code.clone());
-    let possible_identifiers = client_handshake.possible_identifiers(time_window);
-
-    println!("  Trying {} possible timestamps...", possible_identifiers.len());
-
-    // In a real implementation, this would try to connect to each broker
-    // For now, we'll simulate finding one
-    if let Some((timestamp, identifier)) = possible_identifiers.first() {
-        println!("✓ Found broker at timestamp {}", timestamp);
-        println!("  Broker ID: {}", identifier);
-
-        // Create introduction data (simulated)
-        let intro = BrokerHandshake::new(
-            namespace.clone(),
-            code.clone(),
-            "fortress-address.onion".to_string(),
-        ).create_introduction(24);
-
-        println!("\n✓ Handshake successful!");
-        println!("  Fortress: {}", intro.fortress_address);
-        println!("  Access token: {}...", &intro.access_token[..8]);
-
-        // Save connection
-        let connection = storage::ConnectionConfig {
-            id: uuid::Uuid::new_v4().to_string(),
-            server_name: intro.fortress_address.clone(),
-            alias: alias.clone(),
-            code,
-            socket_path: None,
-            onion_address: Some(intro.fortress_address),
-            connected_at: std::time::SystemTime::now(),
-            status: storage::ClientStatus::Connected,
-        };
-
-        state_manager.create_connection(connection)?;
-
-        println!("\n✓ Connected to fortress!");
-        if let Some(alias) = alias {
-            println!("  Alias: {}", alias);
-        }
-    } else {
-        anyhow::bail!("No brokers found in time window");
-    }
-
-    Ok(())
-}
-
-async fn handle_send(
-    state_manager: Arc<StateManager>,
-    message: String,
-    server: Option<String>,
-) -> Result<()> {
-    // Get connection
-    let connection = if let Some(server_name) = server {
-        state_manager.get_connection_config(&server_name)?
-            .context("Connection not found")?
-    } else {
-        // Get most recent connection
-        let connections = state_manager.list_connections()?;
-        connections.into_iter().next()
-            .context("No active connections. Connect to a fortress first.")?
-    };
-
-    println!("📤 Sending message to: {}", connection.server_name);
-    println!("  Message: {}", message);
-
-    // In a real implementation, connect to the socket and send
-    // For now, we'll simulate it
-    println!("✓ Message sent");
-
-    Ok(())
-}
-
-async fn handle_receive(
-    _state_manager: Arc<StateManager>,
-    server: Option<String>,
-    once: bool,
-    _since: Option<u64>,
-) -> Result<()> {
-    let server_name = server.as_deref().unwrap_or("default");
-
-    println!("📥 Receiving messages from: {}", server_name);
-
-    if once {
-        println!("  Mode: One-time receive");
-        // Receive once and exit
-        println!("✓ No new messages");
-    } else {
-        println!("  Mode: Continuous");
-        println!("  (Press Ctrl+C to stop)");
-
-        tokio::signal::ctrl_c().await?;
-        println!("\n✓ Stopped receiving");
-    }
-
-    Ok(())
-}
-
-async fn handle_listen(
-    _state_manager: Arc<StateManager>,
-    server: Option<String>,
-    daemon: bool,
-    background: bool,
-) -> Result<()> {
-    let server_name = server.as_deref().unwrap_or("default");
-
-    println!("👂 Listening for messages on: {}", server_name);
-
-    if daemon {
-        println!("  Mode: System daemon");
-        // Would fork and run as daemon
-    } else if background {
-        println!("  Mode: Background (detached)");
-        // Would detach from terminal
-    } else {
-        println!("  Mode: Foreground");
-        println!("  (Press Ctrl+C to stop)");
-
-        tokio::signal::ctrl_c().await?;
-        println!("\n✓ Stopped listening");
-    }
-
-    Ok(())
+fn report_unfinished_client_command(command: &str) -> Result<()> {
+    anyhow::bail!(
+        "{} The {} command does not perform real peer messaging.",
+        UNFINISHED_MESSAGE_SERVER,
+        command
+    )
 }
 
 async fn handle_list_servers(

@@ -196,7 +196,7 @@ fn test_cli_parsing() {
 
     // Test create-server command
     let args = vec![
-        "msgsrv",
+        "eddi-msgsrv",
         "create-server",
         "--name",
         "test",
