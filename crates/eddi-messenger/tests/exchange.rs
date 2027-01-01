@@ -1,4 +1,4 @@
-use eddi_messenger::{Messenger, MessengerConfig, Status};
+use eddi_messenger::{Messenger, MessengerConfig, Status, MAX_FRAME};
 use eddi_p2p::Profile;
 use std::time::Duration;
 use tempfile::TempDir;
@@ -88,6 +88,40 @@ async fn unknown_peer_cannot_be_sent_a_message() {
     let bob = start(&dir, "bob").await;
     let err = alice.send(bob.peer_id(), "nope").await.unwrap_err();
     assert!(matches!(err, eddi_messenger::Error::NotPaired(_)));
+    alice.close().await;
+    bob.close().await;
+}
+
+#[tokio::test]
+async fn oversized_text_is_rejected_before_it_is_stored() {
+    let dir = TempDir::new().unwrap();
+    let alice = start(&dir, "alice").await;
+    let bob = start(&dir, "bob").await;
+    pair(&alice, &bob).await;
+    let err = bob
+        .send(alice.peer_id(), &"x".repeat(MAX_FRAME))
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        eddi_messenger::Error::MessageTooLarge(MAX_FRAME)
+    ));
+    assert!(bob.history().await.is_empty());
+    alice.close().await;
+    bob.close().await;
+}
+
+#[tokio::test]
+async fn failed_history_save_does_not_keep_an_unsaved_append() {
+    let dir = TempDir::new().unwrap();
+    let alice = start(&dir, "alice").await;
+    let bob = start(&dir, "bob").await;
+    pair(&alice, &bob).await;
+    let history = bob.data_dir().join("messages.json");
+    std::fs::create_dir(&history).unwrap();
+    let err = bob.send(alice.peer_id(), "hello").await.unwrap_err();
+    assert!(matches!(err, eddi_messenger::Error::Storage(_)));
+    assert!(bob.history().await.is_empty());
     alice.close().await;
     bob.close().await;
 }

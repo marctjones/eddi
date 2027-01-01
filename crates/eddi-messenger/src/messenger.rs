@@ -163,6 +163,12 @@ impl Messenger {
             sent_at: now_secs(),
             status: Status::Pending,
         };
+        Frame::Message {
+            id: record.id.clone(),
+            text: record.text.clone(),
+            sent_at: record.sent_at,
+        }
+        .encode()?;
         self.append(record.clone()).await?;
         match self.deliver(&record).await {
             Ok(delivered) => Ok(delivered),
@@ -236,6 +242,12 @@ impl Messenger {
                 if text.is_empty() {
                     return Err(Error::EmptyMessage);
                 }
+                Frame::Message {
+                    id: id.clone(),
+                    text: text.clone(),
+                    sent_at,
+                }
+                .encode()?;
                 let stored = StoredMessage {
                     id: id.clone(),
                     peer: conn.peer(),
@@ -258,7 +270,11 @@ impl Messenger {
             return Ok(());
         }
         history.push(record);
-        history::save(&self.inner.data_dir, &history)
+        if let Err(err) = history::save(&self.inner.data_dir, &history) {
+            history.pop();
+            return Err(err);
+        }
+        Ok(())
     }
 
     async fn mark_delivered(&self, id: &str) -> Result<StoredMessage> {
@@ -267,9 +283,15 @@ impl Messenger {
             .iter_mut()
             .find(|item| item.id == id)
             .ok_or_else(|| Error::Storage(format!("message {id} is missing from history")))?;
+        let previous = record.status;
         record.status = Status::Delivered;
         let delivered = record.clone();
-        history::save(&self.inner.data_dir, &history)?;
+        if let Err(err) = history::save(&self.inner.data_dir, &history) {
+            if let Some(record) = history.iter_mut().find(|item| item.id == id) {
+                record.status = previous;
+            }
+            return Err(err);
+        }
         Ok(delivered)
     }
 }

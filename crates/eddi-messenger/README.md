@@ -20,22 +20,27 @@ Print a stable identity:
 cargo run -p eddi-messenger --bin eddi-messenger -- --data-dir /tmp/eddi-messenger-a identity
 ```
 
-Create an invite and wait for the other peer:
+Create an invite and wait for the other peer. `invite` blocks until the other peer joins, so run `join` in a second terminal:
 
 ```bash
+# terminal 1
 cargo run -p eddi-messenger --bin eddi-messenger -- --data-dir /tmp/eddi-messenger-a invite
 ```
 
-Redeem that invite from the other peer:
-
 ```bash
+# terminal 2
 cargo run -p eddi-messenger --bin eddi-messenger -- --data-dir /tmp/eddi-messenger-b join 'eddi1....'
 ```
 
-Exchange a message after pairing. The listener stores the inbound text. The sender stores the outbound text and marks it delivered after the peer acknowledges it:
+Exchange a message after pairing. `listen --once` blocks until a message arrives, so run it in one terminal and `send` in another. The listener stores the inbound text. The sender stores the outbound text and marks it delivered after the peer acknowledges it:
 
 ```bash
+# terminal 1
 cargo run -p eddi-messenger --bin eddi-messenger -- --data-dir /tmp/eddi-messenger-a listen --once
+```
+
+```bash
+# terminal 2
 cargo run -p eddi-messenger --bin eddi-messenger -- --data-dir /tmp/eddi-messenger-b send --peer <peer-id> "hello"
 ```
 

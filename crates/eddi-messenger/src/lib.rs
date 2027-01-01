@@ -12,4 +12,4 @@ mod protocol;
 pub use error::{Error, Result};
 pub use history::{Direction, Status, StoredMessage};
 pub use messenger::{Messenger, MessengerConfig, APP_ID};
-pub use protocol::Frame;
+pub use protocol::{Frame, MAX_FRAME};

@@ -13,6 +13,8 @@ pub enum Error {
     Delivery(String),
     #[error("message text is empty")]
     EmptyMessage,
+    #[error("message exceeded the {0} byte limit")]
+    MessageTooLarge(usize),
     #[error("peer sent an unexpected messenger frame")]
     UnexpectedFrame,
 }
