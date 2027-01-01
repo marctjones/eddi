@@ -11,10 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use subtle::ConstantTimeEq;
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{oneshot, Mutex, Semaphore};
 
 const ONLINE_TIMEOUT: Duration = Duration::from_secs(20);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_IN_FLIGHT_HANDSHAKES: usize = 32;
 
 /// Configuration for starting a peer node.
 #[derive(Clone, Debug)]
@@ -48,6 +50,7 @@ struct Inner {
     pending_invite: Mutex<Option<PendingInvite>>,
     incoming: Mutex<tokio::sync::mpsc::Receiver<Connection>>,
     incoming_tx: tokio::sync::mpsc::Sender<Connection>,
+    handshake_slots: Arc<Semaphore>,
 }
 
 /// Running peer node. The public API hides iroh and Arti types.
@@ -102,6 +105,7 @@ impl Node {
                 pending_invite: Mutex::new(None),
                 incoming: Mutex::new(incoming_rx),
                 incoming_tx,
+                handshake_slots: Arc::new(Semaphore::new(MAX_IN_FLIGHT_HANDSHAKES)),
             }),
         };
         node.spawn_accept_loop();
@@ -295,8 +299,13 @@ impl Node {
                 let Some(incoming) = inner.endpoint.accept().await else {
                     break;
                 };
+                let Ok(permit) = Arc::clone(&inner.handshake_slots).try_acquire_owned() else {
+                    incoming.refuse();
+                    continue;
+                };
                 let inner = Arc::clone(&inner);
                 tokio::spawn(async move {
+                    let _permit = permit;
                     if let Err(err) = handle_incoming(inner, incoming).await {
                         let _ = err;
                     }
@@ -313,15 +322,25 @@ impl Node {
 }
 
 async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) -> Result<()> {
-    let conn = incoming
+    let conn = tokio::time::timeout(HANDSHAKE_TIMEOUT, incoming)
         .await
+        .map_err(|_| Error::Connection("timed out accepting a peer connection".into()))?
         .map_err(|err| Error::Connection(err.to_string()))?;
     let remote = peer_from_public(conn.remote_id());
-    let (mut send, mut recv) = conn
-        .accept_bi()
+    let (mut send, mut recv) = tokio::time::timeout(HANDSHAKE_TIMEOUT, conn.accept_bi())
         .await
+        .map_err(|_| {
+            conn.close(1u8.into(), b"handshake timeout");
+            Error::Connection("timed out waiting for a handshake stream".into())
+        })?
         .map_err(|err| Error::Connection(err.to_string()))?;
-    match read_handshake(&mut recv).await? {
+    let handshake = tokio::time::timeout(HANDSHAKE_TIMEOUT, read_handshake(&mut recv))
+        .await
+        .map_err(|_| {
+            conn.close(1u8.into(), b"handshake timeout");
+            Error::Connection("timed out reading a handshake".into())
+        })??;
+    match handshake {
         Handshake::Redeem {
             app_id,
             secret,
@@ -331,7 +350,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
             match result {
                 Ok(()) => {
                     store_contact_inner(&inner, remote, relay_url).await?;
-                    write_handshake(
+                    write_handshake_deadline(
                         &mut send,
                         &Handshake::RedeemOk {
                             relay_url: current_relay_url(&inner.endpoint),
@@ -344,7 +363,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                     Ok(())
                 }
                 Err(err) => {
-                    write_handshake(
+                    write_handshake_deadline(
                         &mut send,
                         &Handshake::RedeemErr {
                             reason: redeem_reason(&err),
@@ -362,7 +381,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
         }
         Handshake::Hello { app_id, relay_url } => {
             if app_id != inner.app_id {
-                write_handshake(
+                write_handshake_deadline(
                     &mut send,
                     &Handshake::HelloErr {
                         reason: "application id mismatch".into(),
@@ -380,7 +399,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                 .iter()
                 .any(|contact| contact.peer_id() == remote);
             if !paired {
-                write_handshake(
+                write_handshake_deadline(
                     &mut send,
                     &Handshake::HelloErr {
                         reason: "not paired".into(),
@@ -392,7 +411,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                 return Err(Error::NotPaired(remote));
             }
             store_contact_inner(&inner, remote, relay_url).await?;
-            write_handshake(
+            write_handshake_deadline(
                 &mut send,
                 &Handshake::HelloOk {
                     relay_url: current_relay_url(&inner.endpoint),
@@ -452,6 +471,15 @@ async fn store_contact_inner(inner: &Inner, peer: PeerId, relay_url: Option<Stri
     let mut contacts = inner.contacts.lock().await;
     upsert_contact(&mut contacts, Contact::new(peer, relay_url));
     save_contacts(&inner.data_dir, &contacts)
+}
+
+async fn write_handshake_deadline<W>(writer: &mut W, message: &Handshake) -> Result<()>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    tokio::time::timeout(HANDSHAKE_TIMEOUT, write_handshake(writer, message))
+        .await
+        .map_err(|_| Error::Connection("timed out writing a handshake".into()))?
 }
 
 fn current_relay_url(endpoint: &Endpoint) -> Option<String> {

@@ -22,16 +22,14 @@ impl Identity {
 
         let path = data_dir.join(IDENTITY_FILE);
         if path.exists() {
-            let bytes = fs::read(&path).map_err(|err| Error::Storage(err.to_string()))?;
-            let secret: [u8; 32] = bytes.try_into().map_err(|_| {
-                Error::Storage("identity.key must contain a 32-byte Ed25519 secret".into())
-            })?;
-            restrict_file(&path)?;
-            Ok(Self::from_secret(secret))
+            load_secret(&path)
         } else {
             let secret: [u8; 32] = rand::random();
-            write_secret(&path, &secret)?;
-            Ok(Self::from_secret(secret))
+            match write_secret(&path, &secret) {
+                Ok(()) => Ok(Self::from_secret(secret)),
+                Err(err) if path.exists() => load_secret(&path).map_err(|_| err),
+                Err(err) => Err(err),
+            }
         }
     }
 
@@ -75,7 +73,20 @@ fn write_or_check_app_id(data_dir: &Path, app_id: &str) -> Result<()> {
     }
 }
 
+fn load_secret(path: &Path) -> Result<Identity> {
+    let bytes = fs::read(path).map_err(|err| Error::Storage(err.to_string()))?;
+    let secret: [u8; 32] = bytes
+        .try_into()
+        .map_err(|_| Error::Storage("identity.key must contain a 32-byte Ed25519 secret".into()))?;
+    restrict_file(path)?;
+    let _ = fs::remove_file(path.with_extension("key.tmp"));
+    Ok(Identity::from_secret(secret))
+}
+
 fn write_secret(path: &Path, secret: &[u8; 32]) -> Result<()> {
+    let tmp = path.with_extension("key.tmp");
+    let _ = fs::remove_file(&tmp);
+
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -84,11 +95,32 @@ fn write_secret(path: &Path, secret: &[u8; 32]) -> Result<()> {
         options.mode(0o600);
     }
     let mut file = options
-        .open(path)
+        .open(&tmp)
         .map_err(|err| Error::Storage(err.to_string()))?;
     file.write_all(secret)
         .map_err(|err| Error::Storage(err.to_string()))?;
+    file.sync_all()
+        .map_err(|err| Error::Storage(err.to_string()))?;
+    restrict_file(&tmp)?;
+    drop(file);
+
+    fs::hard_link(&tmp, path).map_err(|err| {
+        let _ = fs::remove_file(&tmp);
+        Error::Storage(err.to_string())
+    })?;
+    let _ = fs::remove_file(&tmp);
     restrict_file(path)?;
+    sync_parent(path)?;
+    Ok(())
+}
+
+fn sync_parent(path: &Path) -> Result<()> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    let dir = fs::File::open(parent).map_err(|err| Error::Storage(err.to_string()))?;
+    dir.sync_all()
+        .map_err(|err| Error::Storage(err.to_string()))?;
     Ok(())
 }
 

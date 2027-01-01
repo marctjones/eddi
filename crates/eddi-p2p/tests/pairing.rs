@@ -18,6 +18,20 @@ async fn identity_is_stable_across_restart() {
     let second = start_node(&dir, "alice").await;
     assert_eq!(second.peer_id(), peer);
     second.close().await;
+
+    let key = std::fs::read(dir.path().join("alice").join("identity.key")).unwrap();
+    assert_eq!(key.len(), 32);
+    assert!(!dir.path().join("alice").join("identity.key.tmp").exists());
+
+    std::fs::write(dir.path().join("alice").join("identity.key.tmp"), [7u8; 8]).unwrap();
+    let third = start_node(&dir, "alice").await;
+    assert_eq!(third.peer_id(), peer);
+    third.close().await;
+    assert_eq!(
+        std::fs::read(dir.path().join("alice").join("identity.key")).unwrap(),
+        key
+    );
+    assert!(!dir.path().join("alice").join("identity.key.tmp").exists());
 }
 
 #[tokio::test]
