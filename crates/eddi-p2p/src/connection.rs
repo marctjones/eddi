@@ -31,6 +31,33 @@ impl Connection {
         self.peer
     }
 
+    /// True when the selected path is the named HTTPS relay.
+    pub fn uses_relay_path(&self) -> bool {
+        self.inner
+            .paths()
+            .iter()
+            .any(|path| path.is_selected() && path.is_relay())
+    }
+
+    /// True when any open path is a direct IP path.
+    pub fn uses_ip_path(&self) -> bool {
+        self.inner.paths().iter().any(|path| path.is_ip())
+    }
+
+    /// Relay URL of the selected relay path, if the session is on the relay.
+    pub fn selected_relay(&self) -> Option<String> {
+        self.inner.paths().iter().find_map(|path| {
+            if path.is_selected() && path.is_relay() {
+                match path.remote_addr() {
+                    iroh::TransportAddr::Relay(url) => Some(url.to_string()),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+    }
+
     pub async fn send(&self, bytes: &[u8]) -> Result<()> {
         let mut send = self.send.lock().await;
         write_frame(&mut *send, bytes).await
@@ -64,6 +91,6 @@ impl Drop for Connection {
     }
 }
 
-pub(crate) fn map_connect_error(err: impl std::fmt::Display) -> Error {
-    Error::Unreachable(err.to_string())
+pub(crate) fn map_connect_error(destination: &str, err: impl std::fmt::Display) -> Error {
+    crate::relay::map_relay_failure(destination, err)
 }
