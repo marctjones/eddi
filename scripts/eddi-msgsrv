@@ -86,17 +86,11 @@ send_message() {
 
     print_warning "The message server is unfinished. The send command does not perform real peer messaging."
 
-    if [ ! -f "$PROJECT_ROOT/target/debug/eddi-msgsrv" ]; then
-        print_info "Building eddi-msgsrv..."
-        cd "$PROJECT_ROOT"
-        cargo build --bin eddi-msgsrv
-    fi
-
     cd "$PROJECT_ROOT"
     if [ -n "$server" ]; then
-        "$PROJECT_ROOT/target/debug/eddi-msgsrv" send --server "$server" "$msg"
+        cargo run --quiet --bin eddi-msgsrv -- send --server "$server" "$msg"
     else
-        "$PROJECT_ROOT/target/debug/eddi-msgsrv" send "$msg"
+        cargo run --quiet --bin eddi-msgsrv -- send "$msg"
     fi
 }
 
