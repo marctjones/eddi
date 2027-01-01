@@ -19,7 +19,6 @@
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::fs;
 use tracing::{info, warn, error, debug};
 use tracing_subscriber;
 use clap::Parser;
@@ -33,9 +32,13 @@ use safelog::DisplayRedacted;
 
 use tokio::net::UnixStream;
 use tokio::io::AsyncWriteExt;
+use tokio::signal::unix::{signal, SignalKind};
 use futures::StreamExt;
 
-use eddi::{ChildProcessManager, ProcessConfig};
+use eddi::{
+    arti_cache_dir, arti_state_dir, restrict_unix_socket, tor_client_config_for_root,
+    ChildProcessManager, ProcessConfig,
+};
 
 /// eddi - Serve web applications over Tor via Unix Domain Sockets
 ///
@@ -285,18 +288,14 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     // Step 1: Initialize Arti Tor client
     info!("Step 1: Initializing Arti Tor client...");
 
-    // Ensure the key directory exists
+    // Store onion keys and Arti state under the directory the flags name.
     let key_storage_path = config.get_key_storage_path();
-    if !key_storage_path.exists() {
-        info!("Creating key storage directory: {:?}", key_storage_path);
-        fs::create_dir_all(&key_storage_path)
-            .context("Failed to create key storage directory")?;
-        info!("✓ Key storage directory created");
-    } else {
-        info!("Using existing key storage directory: {:?}", key_storage_path);
-    }
+    let tor_config = tor_client_config_for_root(&key_storage_path)
+        .context("Failed to configure Arti storage from --key-dir")?;
+    info!("Using Arti state directory: {:?}", arti_state_dir(&key_storage_path));
+    info!("Using Arti cache directory: {:?}", arti_cache_dir(&key_storage_path));
 
-    let tor_client = TorClient::create_bootstrapped(Default::default())
+    let tor_client = TorClient::create_bootstrapped(tor_config)
         .await
         .context("Failed to bootstrap Tor client")?;
     info!("✓ Tor client bootstrapped successfully");
@@ -358,6 +357,8 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
             .context("Child process failed to become ready")?;
 
         info!("✓ Child process is ready and accepting connections");
+        restrict_unix_socket(&config.socket_path)
+            .context("Failed to restrict Unix socket permissions")?;
         Some(child)
     } else {
         info!("Step 3: Skipping child process spawn (--no-spawn)");
@@ -372,6 +373,12 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
         match test_uds_connection(&config.socket_path).await {
             Ok(true) => {
                 info!("✓ Unix Domain Socket is accessible and working");
+                if let Err(e) = restrict_unix_socket(&config.socket_path) {
+                    if config.should_spawn {
+                        return Err(e).context("Failed to restrict Unix socket permissions");
+                    }
+                    warn!("Could not restrict Unix socket permissions: {}", e);
+                }
             }
             Ok(false) => {
                 error!("✗ Unix Domain Socket connection test failed");
@@ -386,6 +393,14 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
         }
     } else {
         info!("Step 4: Skipping connection test (--test-connection=false)");
+        if config.socket_path.exists() {
+            if let Err(e) = restrict_unix_socket(&config.socket_path) {
+                if config.should_spawn {
+                    return Err(e).context("Failed to restrict Unix socket permissions");
+                }
+                warn!("Could not restrict Unix socket permissions: {}", e);
+            }
+        }
     }
     info!("");
 
@@ -425,7 +440,7 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     info!("     Status: ✓ Connected and working");
     info!("");
     info!("🔑  Onion Service Keys:");
-    info!("     {:?}", config.get_key_storage_path());
+    info!("     {:?}", arti_state_dir(&config.get_key_storage_path()));
     info!("");
     if let Some(ref child) = child_process {
         info!("⚙️   Web Application:");
@@ -452,20 +467,44 @@ async fn run_eddi(config: EddiConfig) -> Result<()> {
     let stream_requests = handle_rend_requests(request_stream);
     tokio::pin!(stream_requests);
 
-    while let Some(stream_request) = stream_requests.next().await {
-        let socket_path = Arc::clone(&socket_path);
+    let mut sigint = signal(SignalKind::interrupt()).context("Failed to install SIGINT handler")?;
+    let mut sigterm =
+        signal(SignalKind::terminate()).context("Failed to install SIGTERM handler")?;
 
-        // Spawn a new task for each incoming connection
-        tokio::spawn(async move {
-            if let Err(e) = handle_stream_request(stream_request, socket_path).await {
-                error!("Error handling stream: {}", e);
+    loop {
+        tokio::select! {
+            maybe_request = stream_requests.next() => {
+                match maybe_request {
+                    Some(stream_request) => {
+                        let socket_path = Arc::clone(&socket_path);
+                        tokio::spawn(async move {
+                            if let Err(e) = handle_stream_request(stream_request, socket_path).await {
+                                error!("Error handling stream: {}", e);
+                            }
+                        });
+                    }
+                    None => {
+                        info!("Request stream ended, shutting down...");
+                        break;
+                    }
+                }
             }
-        });
+            _ = sigint.recv() => {
+                info!("Received SIGINT, shutting down...");
+                break;
+            }
+            _ = sigterm.recv() => {
+                info!("Received SIGTERM, shutting down...");
+                break;
+            }
+        }
     }
 
-    info!("Request stream ended, shutting down...");
+    info!("eddi shut down");
 
-    // child_process will be cleaned up when it's dropped
+    // Drop the onion service and child process so cleanup runs before exit.
+    drop(onion_service);
+    drop(child_process);
     Ok(())
 }
 
@@ -510,5 +549,35 @@ mod tests {
         assert_eq!(config.socket_path, PathBuf::from("/tmp/eddi.sock"));
         assert_eq!(config.workers, 2);
         assert_eq!(config.app_module, "app:app");
+    }
+
+    #[test]
+    fn test_key_storage_path_uses_key_dir_and_nickname() {
+        let config = EddiConfig {
+            socket_path: PathBuf::from("/tmp/eddi.sock"),
+            app_dir: None,
+            app_module: "app:app".to_string(),
+            workers: 2,
+            onion_service_nickname: "blog".to_string(),
+            key_dir: PathBuf::from("/opt/eddi/keys"),
+            test_connection: true,
+            should_spawn: false,
+        };
+        assert_eq!(
+            config.get_key_storage_path(),
+            PathBuf::from("/opt/eddi/keys/blog")
+        );
+        assert_eq!(
+            arti_state_dir(&config.get_key_storage_path()),
+            PathBuf::from("/opt/eddi/keys/blog/state")
+        );
+    }
+
+    #[test]
+    fn test_two_nicknames_use_separate_arti_state_directories() {
+        let key_dir = PathBuf::from("/tmp/eddi-keys");
+        let first = arti_state_dir(&key_dir.join("alpha"));
+        let second = arti_state_dir(&key_dir.join("beta"));
+        assert_ne!(first, second);
     }
 }
