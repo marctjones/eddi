@@ -1,4 +1,4 @@
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::wire::{read_frame, write_frame};
 use crate::PeerId;
 use iroh::endpoint::{Connection as IrohConnection, RecvStream, SendStream};
@@ -29,6 +29,33 @@ impl Connection {
 
     pub fn peer(&self) -> PeerId {
         self.peer
+    }
+
+    /// True when the selected path is the named HTTPS relay.
+    pub fn uses_relay_path(&self) -> bool {
+        self.inner
+            .paths()
+            .iter()
+            .any(|path| path.is_selected() && path.is_relay())
+    }
+
+    /// True when any open path is a direct IP path.
+    pub fn uses_ip_path(&self) -> bool {
+        self.inner.paths().iter().any(|path| path.is_ip())
+    }
+
+    /// Relay URL of the selected relay path, if the session is on the relay.
+    pub fn selected_relay(&self) -> Option<String> {
+        self.inner.paths().iter().find_map(|path| {
+            if path.is_selected() && path.is_relay() {
+                match path.remote_addr() {
+                    iroh::TransportAddr::Relay(url) => Some(url.to_string()),
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
     }
 
     pub async fn send(&self, bytes: &[u8]) -> Result<()> {
@@ -62,8 +89,4 @@ impl Drop for Connection {
     fn drop(&mut self) {
         self.inner.close(0u8.into(), b"done");
     }
-}
-
-pub(crate) fn map_connect_error(err: impl std::fmt::Display) -> Error {
-    Error::Unreachable(err.to_string())
 }

@@ -57,6 +57,11 @@ async fn peers_pair_store_contact_and_reconnect_without_a_new_invite() {
 
     assert_eq!(alice.contacts().await[0].peer_id(), bob_id);
     assert_eq!(bob.contacts().await[0].peer_id(), alice_id);
+    assert!(alice.contacts().await[0]
+        .relay_url()
+        .is_some_and(|relay| relay.contains("use1-1.relay.n0.iroh.link")));
+    assert!(!alice.udp_enabled());
+    assert!(!alice.tor_enabled());
 
     alice.close().await;
     bob.close().await;
@@ -73,9 +78,13 @@ async fn peers_pair_store_contact_and_reconnect_without_a_new_invite() {
         async move { alice.accept().await }
     });
     let conn = bob.connect(alice_id).await.expect("reconnect from contact");
+    assert!(conn.uses_relay_path());
+    assert!(!conn.uses_ip_path());
     conn.send(b"hello-again").await.unwrap();
     let incoming = accept.await.unwrap().unwrap();
     assert_eq!(incoming.peer(), bob_id);
+    assert!(incoming.uses_relay_path());
+    assert!(!incoming.uses_ip_path());
     assert_eq!(incoming.recv().await.unwrap(), b"hello-again");
     incoming.send(b"welcome-back").await.unwrap();
     assert_eq!(conn.recv().await.unwrap(), b"welcome-back");
@@ -149,6 +158,32 @@ async fn unknown_peer_cannot_connect() {
     alice.close().await;
     bob.close().await;
     carol.close().await;
+}
+
+#[tokio::test]
+async fn offline_paired_peer_is_unreachable_when_the_relay_is_up() {
+    let dir = TempDir::new().unwrap();
+    let alice = start_node(&dir, "alice").await;
+    let bob = start_node(&dir, "bob").await;
+    let alice_id = alice.peer_id();
+
+    let pending = alice.invite(Duration::from_secs(120)).await.unwrap();
+    let invite = pending.invite().clone();
+    let join = tokio::spawn({
+        let bob = bob.clone();
+        async move { bob.join(&invite).await }
+    });
+    pending.accepted().await.unwrap();
+    join.await.unwrap().unwrap();
+
+    alice.close().await;
+    let err = bob.connect(alice_id).await.unwrap_err();
+    assert!(
+        matches!(err, Error::Unreachable(_)),
+        "offline peer should be unreachable, got {err}"
+    );
+
+    bob.close().await;
 }
 
 #[tokio::test]

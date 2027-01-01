@@ -7,6 +7,8 @@ pub enum Error {
     NotPaired(PeerId),
     #[error("peer is unreachable: {0}")]
     Unreachable(String),
+    #[error("named relay {destination} is blocked: {detail}")]
+    RelayBlocked { destination: String, detail: String },
     #[error("peer identity did not match the invite or contact")]
     IdentityMismatch,
     #[error("invite has expired")]

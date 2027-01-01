@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
 authors = ["marctjones"]
-description = "Peer identity, one-time invite pairing, and stored contacts for eddi"
+description = "Peer identity, invite pairing, and the corporate HTTPS relay default for eddi"
 license = "MIT OR Apache-2.0"
 
 [lib]
@@ -16,7 +16,8 @@ name = "eddi-p2p"
 path = "src/bin/eddi-p2p.rs"
 
 [dependencies]
-iroh = "1.7"
+iroh = { version = "1.7", features = ["platform-verifier"] }
+url = "2"
 tokio = { version = "1.35", features = ["full"] }
 thiserror = "1.0"
 serde = { version = "1.0", features = ["derive"] }
@@ -26,6 +27,12 @@ hex = "0.4"
 base64 = "0.22"
 subtle = "2.6"
 clap = { version = "4.5", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+] }
 
 [dev-dependencies]
 tempfile = "3.8"

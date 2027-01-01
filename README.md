@@ -3,7 +3,7 @@
 eddi has two goals. The current plan is in [docs/GOALS.md](docs/GOALS.md). The peer connection design is in [docs/P2P_PLAN.md](docs/P2P_PLAN.md).
 
 1. **Hidden-service launcher.** Expose a local web application only as a Tor onion service. The application listens on a Unix domain socket. The launcher does not open a local TCP port.
-2. **Peer connection library.** `eddi-p2p` gives each installation a stable Ed25519 peer identity. Two applications pair with a one-time invite and store the contact so a later session can reconnect without a new invite. Unknown peers are refused. Corporate relay mode, home mode, and messaging are not part of this crate yet.
+2. **Peer connection library.** `eddi-p2p` gives each installation a stable Ed25519 peer identity. Two applications pair with a one-time invite and store the contact so a later session can reconnect without a new invite. Unknown peers are refused. Corporate and unknown networks default to the named HTTPS relay `https://use1-1.relay.n0.iroh.link`, with UDP and Tor off. If that relay is blocked, the library fails and names the destination. Home mode and messaging are not part of this crate yet.
 
 The launcher is a Linux demonstration today. The message server is unfinished: its Tor listener does not stay up, and `connect`, `send`, `receive`, and `listen` do not perform real peer messaging. Do not use `eddi-msgsrv` as a messenger.
 

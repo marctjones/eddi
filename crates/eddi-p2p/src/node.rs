@@ -1,11 +1,14 @@
-use crate::connection::{map_connect_error, Connection};
+use crate::connection::Connection;
 use crate::contact::{load_contacts, save_contacts, upsert_contact, Contact};
 use crate::error::{Error, Result};
 use crate::identity::Identity;
 use crate::invite::{now_secs, Invite};
+use crate::relay::{
+    bind_corporate_endpoint, map_dial_failure, parse_named_relay, require_named_relay,
+    wait_for_named_relay, DEFAULT_RELAY_URL,
+};
 use crate::wire::{read_handshake, write_handshake, Handshake, ALPN};
 use crate::PeerId;
-use iroh::endpoint::presets;
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,16 +16,19 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::sync::{oneshot, Mutex, Semaphore};
 
-const ONLINE_TIMEOUT: Duration = Duration::from_secs(20);
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_IN_FLIGHT_HANDSHAKES: usize = 32;
 
 /// Configuration for starting a peer node.
+///
+/// Corporate and unknown networks are the default: one named HTTPS relay,
+/// UDP off, and Tor off.
 #[derive(Clone, Debug)]
 pub struct NodeConfig {
     pub app_id: String,
     pub data_dir: PathBuf,
+    pub relay_url: String,
 }
 
 impl NodeConfig {
@@ -30,7 +36,13 @@ impl NodeConfig {
         Self {
             app_id: app_id.into(),
             data_dir: data_dir.into(),
+            relay_url: DEFAULT_RELAY_URL.to_string(),
         }
+    }
+
+    pub fn with_relay_url(mut self, relay_url: impl Into<String>) -> Self {
+        self.relay_url = relay_url.into();
+        self
     }
 }
 
@@ -46,6 +58,7 @@ struct Inner {
     data_dir: PathBuf,
     identity: Identity,
     endpoint: Endpoint,
+    relay: RelayUrl,
     contacts: Mutex<Vec<Contact>>,
     pending_invite: Mutex<Option<PendingInvite>>,
     incoming: Mutex<tokio::sync::mpsc::Receiver<Connection>>,
@@ -85,14 +98,12 @@ impl Node {
         let identity = Identity::load_or_create(&config.data_dir, &config.app_id)?;
         let contacts = load_contacts(&config.data_dir)?;
         let secret = SecretKey::from_bytes(&identity.secret_bytes());
-        let endpoint = Endpoint::builder(presets::N0)
-            .secret_key(secret)
-            .alpns(vec![ALPN.to_vec()])
-            .bind()
-            .await
-            .map_err(|err| Error::Connection(err.to_string()))?;
-
-        let _ = tokio::time::timeout(ONLINE_TIMEOUT, endpoint.online()).await;
+        let relay = parse_named_relay(&config.relay_url)?;
+        let endpoint = bind_corporate_endpoint(secret, &relay).await?;
+        if let Err(err) = wait_for_named_relay(&endpoint, &relay).await {
+            endpoint.close().await;
+            return Err(err);
+        }
 
         let (incoming_tx, incoming_rx) = tokio::sync::mpsc::channel(8);
         let node = Self {
@@ -101,6 +112,7 @@ impl Node {
                 data_dir: config.data_dir,
                 identity,
                 endpoint,
+                relay,
                 contacts: Mutex::new(contacts),
                 pending_invite: Mutex::new(None),
                 incoming: Mutex::new(incoming_rx),
@@ -118,6 +130,21 @@ impl Node {
 
     pub fn data_dir(&self) -> &Path {
         &self.inner.data_dir
+    }
+
+    /// Named HTTPS relay used for meeting and data.
+    pub fn relay_url(&self) -> String {
+        self.inner.relay.to_string()
+    }
+
+    /// Corporate and unknown networks keep UDP off.
+    pub fn udp_enabled(&self) -> bool {
+        false
+    }
+
+    /// Corporate and unknown networks keep Tor off.
+    pub fn tor_enabled(&self) -> bool {
+        false
     }
 
     pub async fn contacts(&self) -> Vec<Contact> {
@@ -143,11 +170,10 @@ impl Node {
         {
             return Err(Error::InvitePending);
         }
-        let relay_url = current_relay_url(&self.inner.endpoint);
         let invite = Invite::create(
             self.inner.app_id.clone(),
             self.peer_id(),
-            relay_url,
+            Some(self.inner.relay.to_string()),
             ttl.as_secs(),
         );
         let (tx, rx) = oneshot::channel();
@@ -176,12 +202,20 @@ impl Node {
                 "cannot redeem an invite from this same identity".into(),
             ));
         }
+        require_named_relay(&self.inner.relay, invite.relay_url())?;
+        self.ensure_named_relay().await?;
 
-        let addr = endpoint_addr(invite.peer_id(), invite.relay_url())?;
+        let addr = endpoint_addr(invite.peer_id(), Some(&self.inner.relay))?;
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.inner.endpoint.connect(addr, ALPN))
             .await
-            .map_err(|_| Error::Unreachable("timed out dialing the inviter".into()))?
-            .map_err(map_connect_error)?;
+            .map_err(|_| {
+                map_dial_failure(
+                    &self.inner.endpoint,
+                    &self.inner.relay,
+                    "timed out dialing the inviter through the named relay",
+                )
+            })?
+            .map_err(|err| map_dial_failure(&self.inner.endpoint, &self.inner.relay, err))?;
 
         let remote = peer_from_public(conn.remote_id());
         if remote != invite.peer_id() {
@@ -198,18 +232,16 @@ impl Node {
             &Handshake::Redeem {
                 app_id: self.inner.app_id.clone(),
                 secret: hex::encode(invite.secret()),
-                relay_url: current_relay_url(&self.inner.endpoint),
+                relay_url: Some(self.inner.relay.to_string()),
             },
         )
         .await?;
 
         match read_handshake(&mut recv).await? {
             Handshake::RedeemOk { relay_url } => {
-                self.store_contact(
-                    invite.peer_id(),
-                    relay_url.or_else(|| invite.relay_url().map(str::to_string)),
-                )
-                .await?;
+                require_named_relay(&self.inner.relay, relay_url.as_deref())?;
+                self.store_contact(invite.peer_id(), Some(self.inner.relay.to_string()))
+                    .await?;
                 conn.close(0u8.into(), b"paired");
                 Ok(invite.peer_id())
             }
@@ -230,11 +262,19 @@ impl Node {
     /// Connect to a stored contact. Unknown peers are refused.
     pub async fn connect(&self, peer: PeerId) -> Result<Connection> {
         let contact = self.contact(peer).await.ok_or(Error::NotPaired(peer))?;
-        let addr = endpoint_addr(peer, contact.relay_url())?;
+        require_named_relay(&self.inner.relay, contact.relay_url())?;
+        self.ensure_named_relay().await?;
+        let addr = endpoint_addr(peer, Some(&self.inner.relay))?;
         let conn = tokio::time::timeout(DIAL_TIMEOUT, self.inner.endpoint.connect(addr, ALPN))
             .await
-            .map_err(|_| Error::Unreachable("timed out dialing the paired peer".into()))?
-            .map_err(map_connect_error)?;
+            .map_err(|_| {
+                map_dial_failure(
+                    &self.inner.endpoint,
+                    &self.inner.relay,
+                    "timed out dialing the paired peer through the named relay",
+                )
+            })?
+            .map_err(|err| map_dial_failure(&self.inner.endpoint, &self.inner.relay, err))?;
         let remote = peer_from_public(conn.remote_id());
         if remote != peer {
             conn.close(1u8.into(), b"identity mismatch");
@@ -248,17 +288,15 @@ impl Node {
             &mut send,
             &Handshake::Hello {
                 app_id: self.inner.app_id.clone(),
-                relay_url: current_relay_url(&self.inner.endpoint),
+                relay_url: Some(self.inner.relay.to_string()),
             },
         )
         .await?;
         match read_handshake(&mut recv).await? {
             Handshake::HelloOk { relay_url } => {
-                self.store_contact(
-                    peer,
-                    relay_url.or_else(|| contact.relay_url().map(str::to_string)),
-                )
-                .await?;
+                require_named_relay(&self.inner.relay, relay_url.as_deref())?;
+                self.store_contact(peer, Some(self.inner.relay.to_string()))
+                    .await?;
                 Ok(Connection::new(peer, conn, send, recv))
             }
             Handshake::HelloErr { reason } => {
@@ -290,6 +328,10 @@ impl Node {
 
     pub async fn close(&self) {
         self.inner.endpoint.close().await;
+    }
+
+    async fn ensure_named_relay(&self) -> Result<()> {
+        wait_for_named_relay(&self.inner.endpoint, &self.inner.relay).await
     }
 
     fn spawn_accept_loop(&self) {
@@ -349,11 +391,12 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
             let result = redeem_invite(&inner, &app_id, &secret).await;
             match result {
                 Ok(()) => {
-                    store_contact_inner(&inner, remote, relay_url).await?;
+                    require_named_relay(&inner.relay, relay_url.as_deref())?;
+                    store_contact_inner(&inner, remote, Some(inner.relay.to_string())).await?;
                     write_handshake_deadline(
                         &mut send,
                         &Handshake::RedeemOk {
-                            relay_url: current_relay_url(&inner.endpoint),
+                            relay_url: Some(inner.relay.to_string()),
                         },
                     )
                     .await?;
@@ -410,11 +453,12 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                 let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
                 return Err(Error::NotPaired(remote));
             }
-            store_contact_inner(&inner, remote, relay_url).await?;
+            require_named_relay(&inner.relay, relay_url.as_deref())?;
+            store_contact_inner(&inner, remote, Some(inner.relay.to_string())).await?;
             write_handshake_deadline(
                 &mut send,
                 &Handshake::HelloOk {
-                    relay_url: current_relay_url(&inner.endpoint),
+                    relay_url: Some(inner.relay.to_string()),
                 },
             )
             .await?;
@@ -482,23 +526,12 @@ where
         .map_err(|_| Error::Connection("timed out writing a handshake".into()))?
 }
 
-fn current_relay_url(endpoint: &Endpoint) -> Option<String> {
-    endpoint
-        .addr()
-        .relay_urls()
-        .next()
-        .map(|url| url.to_string())
-}
-
-fn endpoint_addr(peer: PeerId, relay_url: Option<&str>) -> Result<EndpointAddr> {
+fn endpoint_addr(peer: PeerId, relay_url: Option<&RelayUrl>) -> Result<EndpointAddr> {
     let public = PublicKey::from_bytes(peer.as_bytes())
         .map_err(|_| Error::InvalidInvite("peer id is not a valid Ed25519 public key".into()))?;
     let mut addr = EndpointAddr::new(public);
     if let Some(relay) = relay_url {
-        let url: RelayUrl = relay
-            .parse()
-            .map_err(|_| Error::InvalidInvite("relay url is not valid".into()))?;
-        addr = addr.with_relay_url(url);
+        addr = addr.with_relay_url(relay.clone());
     }
     Ok(addr)
 }

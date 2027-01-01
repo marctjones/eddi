@@ -1,5 +1,5 @@
 use clap::{Parser, Subcommand};
-use eddi_p2p::{Invite, Node, NodeConfig, PeerId};
+use eddi_p2p::{Invite, Node, NodeConfig, PeerId, DEFAULT_RELAY_URL};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -13,6 +13,9 @@ struct Cli {
     /// Application id carried in the invite
     #[arg(long, default_value = "eddi.p2p")]
     app_id: String,
+    /// Named HTTPS relay used for pairing and connect
+    #[arg(long, default_value = DEFAULT_RELAY_URL)]
+    relay: String,
     #[command(subcommand)]
     command: Command,
 }
@@ -56,7 +59,9 @@ async fn main() {
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let node = Node::start(NodeConfig::new(cli.app_id, cli.data_dir)).await?;
+    let node =
+        Node::start(NodeConfig::new(cli.app_id, cli.data_dir).with_relay_url(cli.relay)).await?;
+    print_profile(&node);
     match cli.command {
         Command::Identity => {
             println!("peer_id={}", node.peer_id());
@@ -86,6 +91,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("waiting_for_paired_peer");
             let conn = node.accept().await?;
             println!("reconnected_peer={}", conn.peer());
+            print_path(&conn);
             let message = conn.recv().await?;
             println!("received={}", String::from_utf8_lossy(&message));
             conn.send(b"pong").await?;
@@ -98,6 +104,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             let peer: PeerId = peer.parse()?;
             let conn = node.connect(peer).await?;
             println!("reconnected_peer={}", conn.peer());
+            print_path(&conn);
             conn.send(message.as_bytes()).await?;
             println!("sent={message}");
             let reply = conn.recv().await?;
@@ -108,6 +115,34 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     node.close().await;
     Ok(())
+}
+
+fn print_profile(node: &Node) {
+    println!("profile=corporate");
+    println!("relay={}", node.relay_url());
+    println!("udp={}", if node.udp_enabled() { "on" } else { "off" });
+    println!("tor={}", if node.tor_enabled() { "on" } else { "off" });
+}
+
+fn print_path(conn: &eddi_p2p::Connection) {
+    if conn.uses_relay_path() {
+        println!("path=relay");
+    } else if conn.uses_ip_path() {
+        println!("path=udp");
+    } else {
+        println!("path=unknown");
+    }
+    if let Some(relay) = conn.selected_relay() {
+        println!("selected_relay={relay}");
+    }
+    println!(
+        "udp_paths={}",
+        if conn.uses_ip_path() {
+            "present"
+        } else {
+            "none"
+        }
+    );
 }
 
 async fn print_contacts(node: &Node) {
