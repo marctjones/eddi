@@ -327,7 +327,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
             secret,
             relay_url,
         } => {
-            let result = redeem_invite(&inner, remote, &app_id, &secret).await;
+            let result = redeem_invite(&inner, &app_id, &secret).await;
             match result {
                 Ok(()) => {
                     store_contact_inner(&inner, remote, relay_url).await?;
@@ -339,7 +339,8 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                     )
                     .await?;
                     let _ = send.finish();
-                    conn.closed().await;
+                    let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
+                    notify_invite_result(&inner, Ok(remote)).await;
                     Ok(())
                 }
                 Err(err) => {
@@ -352,6 +353,9 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
                     .await?;
                     let _ = send.finish();
                     let _ = tokio::time::timeout(Duration::from_secs(5), conn.closed()).await;
+                    if matches!(err, Error::InviteExpired) {
+                        notify_invite_result(&inner, Err(Error::InviteExpired)).await;
+                    }
                     Err(err)
                 }
             }
@@ -410,12 +414,7 @@ async fn handle_incoming(inner: Arc<Inner>, incoming: iroh::endpoint::Incoming) 
     }
 }
 
-async fn redeem_invite(
-    inner: &Inner,
-    remote: PeerId,
-    app_id: &str,
-    secret_hex: &str,
-) -> Result<()> {
+async fn redeem_invite(inner: &Inner, app_id: &str, secret_hex: &str) -> Result<()> {
     if app_id != inner.app_id {
         return Err(Error::AppMismatch);
     }
@@ -424,12 +423,10 @@ async fn redeem_invite(
         return Err(Error::NoPendingInvite);
     };
     if invite.used {
-        notify_waiter(invite, Err(Error::InviteUsed));
         return Err(Error::InviteUsed);
     }
     if now_secs() >= invite.expires_at {
         invite.used = true;
-        notify_waiter(invite, Err(Error::InviteExpired));
         return Err(Error::InviteExpired);
     }
     let presented = hex::decode(secret_hex).unwrap_or_default();
@@ -439,13 +436,15 @@ async fn redeem_invite(
         return Err(Error::InvalidInvite("invite secret did not match".into()));
     }
     invite.used = true;
-    notify_waiter(invite, Ok(remote));
     Ok(())
 }
 
-fn notify_waiter(invite: &mut PendingInvite, result: Result<PeerId>) {
-    if let Some(waiter) = invite.waiter.take() {
-        let _ = waiter.send(result);
+async fn notify_invite_result(inner: &Inner, result: Result<PeerId>) {
+    let mut pending = inner.pending_invite.lock().await;
+    if let Some(invite) = pending.as_mut() {
+        if let Some(waiter) = invite.waiter.take() {
+            let _ = waiter.send(result);
+        }
     }
 }
 
