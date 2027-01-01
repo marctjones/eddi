@@ -46,6 +46,36 @@ async fn corporate_mode_refuses_tor_and_onion_meeting() {
 }
 
 #[tokio::test]
+async fn explicit_onion_meeting_starts_when_the_named_relay_is_unreachable() {
+    let dir = TempDir::new().unwrap();
+    let blocked = "https://127.0.0.1:9/";
+
+    let relay_meeting = Node::start(
+        NodeConfig::new("eddi.p2p.test", dir.path().join("relay"))
+            .with_profile(Profile::Home)
+            .with_relay_url(blocked),
+    )
+    .await;
+    assert!(
+        matches!(relay_meeting, Err(Error::RelayBlocked { .. })),
+        "home relay meeting should still require the named relay"
+    );
+
+    let onion = Node::start(
+        NodeConfig::new("eddi.p2p.test", dir.path().join("onion"))
+            .with_profile(Profile::Home)
+            .with_tor(TorMode::Client)
+            .with_meet(MeetPath::Onion)
+            .with_relay_url(blocked),
+    )
+    .await
+    .expect("explicit onion meeting should start without the named relay");
+    assert_eq!(onion.meet_path(), MeetPath::Onion);
+    assert!(onion.tor_enabled());
+    onion.close().await;
+}
+
+#[tokio::test]
 async fn onion_meeting_without_tor_is_refused() {
     let dir = TempDir::new().unwrap();
     let err = Node::start(

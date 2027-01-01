@@ -25,7 +25,10 @@ use tokio::sync::{oneshot, Mutex, Semaphore};
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_IN_FLIGHT_HANDSHAKES: usize = 32;
-const ONION_UPGRADE_WAIT: Duration = Duration::from_secs(8);
+/// Keep the onion session undelivered until an iroh upgrade can no longer
+/// succeed. `connect_iroh` may spend the full dial timeout and then the
+/// handshake timeout before it gives up.
+const ONION_UPGRADE_WAIT: Duration = DIAL_TIMEOUT.saturating_add(HANDSHAKE_TIMEOUT);
 
 /// Configuration for starting a peer node.
 ///
@@ -139,9 +142,13 @@ impl Node {
             Profile::Corporate => bind_corporate_endpoint(secret, &relay).await?,
             Profile::Home => bind_home_endpoint(secret, &relay).await?,
         };
-        if let Err(err) = wait_for_named_relay(&endpoint, &relay).await {
-            endpoint.close().await;
-            return Err(err);
+        // Relay meeting still requires the named relay before the node starts.
+        // An explicit onion meeting can start when that relay is unavailable.
+        if !meets_on_onion(&config) {
+            if let Err(err) = wait_for_named_relay(&endpoint, &relay).await {
+                endpoint.close().await;
+                return Err(err);
+            }
         }
 
         let mut tor = None;
@@ -636,6 +643,10 @@ impl Node {
         upsert_contact(&mut contacts, Contact::new(peer, relay_url, onion));
         save_contacts(&self.inner.data_dir, &contacts)
     }
+}
+
+fn meets_on_onion(config: &NodeConfig) -> bool {
+    config.profile == Profile::Home && config.meet == MeetPath::Onion && config.tor.enabled()
 }
 
 fn validate_config(config: &NodeConfig) -> Result<()> {
